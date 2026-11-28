@@ -832,7 +832,7 @@ void Firmware::loadTeleCstmScrns(QJsonObject::const_iterator & oit)
 // fix ups
 bool Firmware::postLoad()
 {
-  // set defaults here to avoid business rules elsewhere
+  // set values here to avoid maintaining business rules elsewhere
   if (m_defn.boardId.empty())
     m_defn.boardId = m_defn.id;
 
@@ -841,6 +841,9 @@ bool Firmware::postLoad()
 
   if (m_defn.simulator.empty())
     m_defn.simulator = m_defn.id;
+
+  if (m_defn.bluetoothName.empty())
+    m_defn.bluetoothName = m_defn.id;
 
   return true;
 }
