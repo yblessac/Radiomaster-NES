@@ -1,0 +1,47 @@
+name: Radiomaster NES - Core Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - nes-v01
+    paths:
+      - '.github/workflows/build_nofrendo.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  core-test:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/edgetx/edgetx-dev:latest
+
+    steps:
+      - name: Fetch Nofrendo
+        run: |
+          git clone https://gitlab.com/edx_twin3/nofrendo.git
+          cd nofrendo
+          git checkout 63a71ff6e835d9f58fb7bf4774c8ceb42624832b
+
+      - name: Verify ARM compiler
+        run: arm-none-eabi-gcc --version
+
+      - name: Compile NES CPU
+        run: |
+          cd nofrendo
+          INC=$(find . -name edx_xprintf.h -printf '%h\n' | head -1)
+          test -n "$INC"
+          arm-none-eabi-gcc \
+            -mcpu=cortex-m7 \
+            -mthumb \
+            -O3 \
+            -std=gnu99 \
+            -I nes \
+            -I "$INC" \
+            -c nes/cpu/nes6502.c \
+            -o nes6502.o
+
+      - name: Verify compiled CPU
+        run: |
+          arm-none-eabi-size nofrendo/nes6502.o
