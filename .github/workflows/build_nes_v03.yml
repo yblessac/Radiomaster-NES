@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.3b
+name: Radiomaster NES v0.3c
 
 on:
   workflow_dispatch:
@@ -59,15 +59,31 @@ jobs:
           rgb_t gui_pal[GUI_TOTALCOLORS];
           uint16 myPalette[256];
 
+          #ifdef NOFRENDO_DEBUG
+          void *_my_malloc(int size, char *file, int line)
+          #else
           void *_my_malloc(int size)
+          #endif
           {
+          #ifdef NOFRENDO_DEBUG
+              (void)file;
+              (void)line;
+          #endif
               if (size <= 0)
                   return NULL;
               return calloc(1, (size_t)size);
           }
 
+          #ifdef NOFRENDO_DEBUG
+          void _my_free(void **data, char *file, int line)
+          #else
           void _my_free(void **data)
+          #endif
           {
+          #ifdef NOFRENDO_DEBUG
+              (void)file;
+              (void)line;
+          #endif
               if (data && *data)
               {
                   free(*data);
@@ -105,7 +121,7 @@ jobs:
 
           cat >> CMakeLists.txt <<'EOF'
 
-          # Radiomaster NES v0.3b
+          # Radiomaster NES v0.3c
           set(NES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/radiomaster_nes/nes")
 
           file(GLOB NES_MAPPERS "${NES_DIR}/mappers/*.c")
@@ -159,7 +175,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v03b-diagnostics
+          name: Radiomaster-NES-v03c-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
