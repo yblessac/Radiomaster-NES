@@ -1,0 +1,142 @@
+name: Radiomaster NES v0.4a
+on:
+  workflow_dispatch:
+  push:
+    branches: [nes-v01]
+    paths: ['.github/workflows/build_nes_v04.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/edgetx/edgetx-dev:latest
+      volumes:
+        - ${{ github.workspace }}:/src
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/fetch_deps
+      - name: Fetch NES source
+        run: |
+          git clone https://gitlab.com/edx_twin3/nofrendo.git /tmp/nofrendo
+          git -C /tmp/nofrendo checkout 63a71ff6e835d9f58fb7bf4774c8ceb42624832b
+      - name: Reuse v03c NES integration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          s = Path('.github/workflows/build_nes_v03.yml').read_text()
+          m = re.search(r'^      - name: Prepare NES engine\n        run: \|\n(.*?)(?=^      - name:)', s, re.M | re.S)
+          assert m, 'Cannot locate v03 preparation step'
+          assert 'edgetx_port.c' in m[1] and 'nes_create' in m[1]
+          Path('/tmp/nes-prepare.sh').write_text('\n'.join(line[10:] if line.startswith('          ') else line for line in m[1].splitlines())+'\n')
+          PY
+          bash -e /tmp/nes-prepare.sh
+      - name: Add ROM test page
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("radio/src/gui/colorlcd/radio/radio_tools.cpp")
+          s = p.read_text()
+          anchor = "struct ToolButton : public TextButton {"
+          assert s.count(anchor) == 1
+          code = r'''
+          static std::string nesRomStatus()
+          {
+            FIL file;
+            if (f_open(&file, "/NES/PunchOut.nes", FA_READ) != FR_OK)
+              return "ROM not found / SD error";
+            uint8_t h[16] = {};
+            UINT got = 0;
+            const auto size = f_size(&file);
+            const auto result = f_read(&file, h, sizeof(h), &got);
+            const auto closed = f_close(&file);
+            if (result != FR_OK || closed != FR_OK || got != sizeof(h))
+              return "ROM read error";
+            if (memcmp(h, "NES\x1a", 4) != 0)
+              return "Invalid iNES header";
+            if ((h[7] & 0x0c) != 0)
+              return "Unsupported header version";
+            unsigned mapper = (h[6] >> 4) | (h[7] & 0xf0);
+            unsigned prg = unsigned(h[4]) * 16;
+            unsigned chr = unsigned(h[5]) * 8;
+            unsigned expected = 16 + ((h[6] & 4) ? 512 : 0) + (prg + chr) * 1024;
+            if (!prg || size != expected)
+              return "Invalid ROM size";
+            char msg[100];
+            snprintf(msg, sizeof(msg), "Mapper %u | PRG %u KB | CHR %u KB", mapper, prg, chr);
+            return msg;
+          }
+          class RadiomasterNesPage : public Page
+          {
+           public:
+            RadiomasterNesPage() : Page(ICON_RADIO_TOOLS)
+            {
+              header->setTitle("RADIOMASTER NES");
+              header->setTitle2("v0.4a");
+              const bool internalOff = g_model.moduleData[INTERNAL_MODULE].type == MODULE_TYPE_NONE;
+              const bool externalOff = g_model.moduleData[EXTERNAL_MODULE].type == MODULE_TYPE_NONE;
+              auto line = [this](int y, const std::string& text) {
+                new StaticText(body, {12, y, 440, 26}, text, COLOR_THEME_PRIMARY1_INDEX, FONT(L));
+              };
+              line(12, "ROM header test - no gameplay");
+              line(45, internalOff ? "Internal RF config: OFF" : "Internal RF config: ON");
+              line(78, externalOff ? "External RF config: OFF" : "External RF config: ON");
+              line(111, "/NES/PunchOut.nes");
+              line(144, internalOff && externalOff ? nesRomStatus() : "Blocked: turn both RF modules off");
+              line(177, "RF hardware state not verified");
+            }
+          };
+          static void run_radiomaster_nes(const std::string&)
+          {
+            new RadiomasterNesPage();
+          }
+          '''
+          s = s.replace(anchor, code + anchor)
+          anchor = "  customUITools(tools);"
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, anchor + '\n  tools.emplace_back(ToolEntry{"Radiomaster NES", "", run_radiomaster_nes});')
+          p.write_text('#include "page.h"\n#include "static.h"\n#include <cstdio>\n#include <cstring>\n' + s)
+          PY
+      - name: Build firmware
+        shell: bash
+        env:
+          FLAVOR: tx15
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
+        run: |
+          set -o pipefail
+          ./tools/build-gh.sh 2>&1 | tee nes-build.log
+      - name: Verify integration
+        run: |
+          ELF=$(find build -name firmware.elf -print -quit)
+          test -n "$ELF"
+          arm-none-eabi-nm -C "$ELF" > nes-symbols.txt
+          grep 'nes6502_execute' nes-symbols.txt
+          grep 'nes_create' nes-symbols.txt
+          grep 'RadiomasterNesPage' nes-symbols.txt
+          arm-none-eabi-strings "$ELF" > nes-strings.txt
+          grep -F '/NES/PunchOut.nes' nes-strings.txt
+          grep -F 'Blocked: turn both RF modules off' nes-strings.txt
+          test -s "$(find . -maxdepth 1 -name 'tx15-*.uf2' -print -quit)"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-v04a-diagnostics
+          path: |
+            nes-build.log
+            nes-symbols.txt
+            nes-strings.txt
+          if-no-files-found: warn
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-v04a-TX15
+          path: |
+            tx15-*.uf2
+            LICENSE
+            fw.json
+          if-no-files-found: error
