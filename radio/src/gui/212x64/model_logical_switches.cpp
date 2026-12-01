@@ -69,7 +69,7 @@ void onLogicalSwitchesMenu(const char *result)
   else if (result == STR_PASTE) {
     cs = lswAllocAt(sub);
     if (!cs) {
-      POPUP_WARNING(STR_MEMORYWARNING);
+      POPUP_WARNING(STR_MODEL_MEMORY_FULL);
       return;
     }
     *cs = clipboard.data.csw;
@@ -119,7 +119,7 @@ void menuModelLogicalSwitches(event_t event)
     LogicalSwitchData * cs = (attr && s_editMode>0) ? lswAllocAt(k) : lswAddress(k);
     if (!cs) {  // arena full
       s_editMode = 0;
-      POPUP_WARNING(STR_MEMORYWARNING);
+      POPUP_WARNING(STR_MODEL_MEMORY_FULL);
       cs = lswAddress(k);
     }
 

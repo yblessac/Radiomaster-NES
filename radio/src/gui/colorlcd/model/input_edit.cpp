@@ -43,7 +43,7 @@ class InputNameEdit : public TextEdit
                 std::function<void(void)> onChange) :
       TextEdit(parent, rect_t{}, buf, LEN_INPUT_NAME, [=]() {
         if (!inputNameSet(input, buf))
-          new MessageDialog(STR_WARNING, STR_MEMORYWARNING);
+          new MessageDialog(STR_WARNING, STR_MODEL_MEMORY_FULL);
         storageDirty(EE_MODEL);
         if (onChange) onChange();
       })

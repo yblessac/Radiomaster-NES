@@ -98,7 +98,7 @@ void menuModelExpoOne(event_t event)
                        LEN_INPUT_NAME, event, attr, old_editMode);
         if (strncmp(name, cur ? cur : "", LEN_INPUT_NAME) != 0 &&
             !inputNameSet(ed->chn, name)) {
-          POPUP_WARNING(STR_MEMORYWARNING);
+          POPUP_WARNING(STR_MODEL_MEMORY_FULL);
         }
         break;
       }

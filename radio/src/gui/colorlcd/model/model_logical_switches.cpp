@@ -556,7 +556,7 @@ void ModelLogicalSwitchesPage::newLS(Window* window, bool pasteLS)
 
   LogicalSwitchData* ls = lswAllocAt(i);
   if (!ls) {
-    new MessageDialog(STR_WARNING, STR_MEMORYWARNING);
+    new MessageDialog(STR_WARNING, STR_MODEL_MEMORY_FULL);
     return;
   }
   if (pasteLS) {
