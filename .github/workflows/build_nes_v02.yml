@@ -1,0 +1,175 @@
+name: Radiomaster NES v0.2
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - nes-v01
+    paths:
+      - '.github/workflows/build_nes_v02.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build NES TX15 firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    container:
+      image: ghcr.io/edgetx/edgetx-dev:latest
+      volumes:
+        - ${{ github.workspace }}:/src
+
+    steps:
+      - name: Check out EdgeTX
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Fetch build dependencies
+        uses: ./.github/actions/fetch_deps
+
+      - name: Fetch NES source
+        run: |
+          git clone https://gitlab.com/edx_twin3/nofrendo.git /tmp/nofrendo
+          git -C /tmp/nofrendo checkout 63a71ff6e835d9f58fb7bf4774c8ceb42624832b
+
+      - name: Integrate NES core
+        run: |
+          mkdir -p radio/src/radiomaster_nes
+          cp -r /tmp/nofrendo/nes radio/src/radiomaster_nes/
+
+          cd radio/src/radiomaster_nes/nes
+          sed -i '/#include "edx_xprintf.h"/d' log.h
+          sed -i '/#include "hw_config.h"/d' osd.h
+          cd ../..
+
+          cat >> CMakeLists.txt <<'EOF'
+
+          # Radiomaster NES v0.2
+          set(NES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/radiomaster_nes/nes")
+
+          file(GLOB NES_MAPPERS "${NES_DIR}/mappers/*.c")
+          file(GLOB NES_AUDIO "${NES_DIR}/sndhrdw/*.c")
+
+          add_library(radiomaster_nes STATIC
+            ${NES_DIR}/cpu/nes6502.c
+            ${NES_DIR}/nes/nes_ppu.c
+            ${NES_DIR}/nes/nes_mmc.c
+            ${NES_DIR}/nes/nesinput.c
+            ${NES_DIR}/nes/nes_pal.c
+            ${NES_DIR}/nes/mmclist.c
+            ${NES_MAPPERS}
+            ${NES_AUDIO}
+          )
+
+          target_include_directories(radiomaster_nes PRIVATE ${NES_DIR})
+          target_compile_options(radiomaster_nes PRIVATE -O3 -Wno-error)
+          target_link_libraries(firmware PRIVATE radiomaster_nes)
+          target_link_options(firmware PRIVATE "-Wl,-u,nes6502_execute")
+
+          EOF
+
+      - name: Add Radiomaster NES menu
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("radio/src/gui/colorlcd/radio/radio_tools.cpp")
+          s = p.read_text()
+
+          anchor = "struct ToolButton : public TextButton {"
+          assert s.count(anchor) == 1
+
+          code = r'''
+          // Radiomaster NES v0.2
+          class RadiomasterNesPage : public Page
+          {
+           public:
+            RadiomasterNesPage() : Page(ICON_RADIO_TOOLS)
+            {
+              header->setTitle("RADIOMASTER NES");
+              header->setTitle2("v0.2");
+
+              new StaticText(body,
+                {20, 20, 400, 30},
+                "Nintendo Entertainment System",
+                COLOR_THEME_PRIMARY1_INDEX, FONT(L));
+
+              new StaticText(body,
+                {20, 65, 400, 25},
+                "Native C/C++ emulator",
+                COLOR_THEME_PRIMARY1_INDEX, FONT(L));
+
+              new StaticText(body,
+                {20, 105, 400, 25},
+                "CPU core linked",
+                COLOR_THEME_PRIMARY1_INDEX, FONT(L));
+
+              new StaticText(body,
+                {20, 145, 400, 25},
+                "Development build - no gameplay",
+                COLOR_THEME_PRIMARY1_INDEX, FONT(L));
+
+              new StaticText(body,
+                {20, 185, 400, 25},
+                "RF state unchanged",
+                COLOR_THEME_PRIMARY1_INDEX, FONT(L));
+            }
+          };
+
+          static void run_radiomaster_nes(const std::string&)
+          {
+            new RadiomasterNesPage();
+          }
+
+          '''
+
+          s = s.replace(anchor, code + anchor)
+
+          anchor = "  customUITools(tools);"
+          assert s.count(anchor) == 1
+
+          s = s.replace(anchor, anchor + '''
+            tools.emplace_back(ToolEntry{
+              "Radiomaster NES", "", run_radiomaster_nes});
+          ''')
+
+          s = '#include "page.h"\n#include "static.h"\n' + s
+          p.write_text(s)
+          print("Radiomaster NES menu added")
+          PY
+
+      - name: Compile NES firmware
+        env:
+          FLAVOR: tx15
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
+        run: |
+          ./tools/build-gh.sh
+
+      - name: Verify NES integration
+        run: |
+          ELF=$(find build -name firmware.elf -print -quit)
+          test -n "$ELF"
+          arm-none-eabi-nm -C "$ELF" > nes-symbols.txt
+          grep 'nes6502_execute' nes-symbols.txt
+          arm-none-eabi-strings "$ELF" > nes-strings.txt
+          grep -F 'Radiomaster NES' nes-strings.txt
+          grep -F 'CPU core linked' nes-strings.txt
+          ls -lh tx15-*.uf2
+          test -s "$(find . -maxdepth 1 -name 'tx15-*.uf2' -print -quit)"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-v02-TX15
+          path: |
+            tx15-*.uf2
+            nes-symbols.txt
+            nes-strings.txt
+            LICENSE
+            fw.json
+          if-no-files-found: error
+          retention-days: 30
