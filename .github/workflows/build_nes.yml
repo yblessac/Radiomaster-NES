@@ -34,12 +34,17 @@ jobs:
           echo "Building RadioMaster TX15 firmware"
           ./tools/build-gh.sh
 
+      - name: Verify firmware
+        run: |
+          ls -lh tx15-*.uf2
+          test -s "$(find . -maxdepth 1 -name 'tx15-*.uf2' -print -quit)"
+
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
           name: Radiomaster-NES-TX15
           path: |
-            *.bin
+            tx15-*.uf2
             LICENSE
             fw.json
           retention-days: 30
