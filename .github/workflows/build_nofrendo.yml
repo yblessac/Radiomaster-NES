@@ -31,19 +31,42 @@ jobs:
         run: |
           cd nofrendo
           sed -i '/#include "edx_xprintf.h"/d' nes/log.h
+          sed -i '/#include "hw_config.h"/d' nes/osd.h
 
-      - name: Compile NES CPU
+      - name: Compile NES core
         run: |
           cd nofrendo
-          arm-none-eabi-gcc \
-            -mcpu=cortex-m7 \
-            -mthumb \
-            -O3 \
-            -std=gnu99 \
-            -I nes \
-            -c nes/cpu/nes6502.c \
-            -o nes6502.o
+          mkdir -p objects
+          for SRC in \
+            nes/cpu/nes6502.c \
+            nes/nes/nes_ppu.c \
+            nes/nes/nes_mmc.c \
+            nes/nes/nesinput.c \
+            nes/nes/nes_pal.c \
+            nes/nes/mmclist.c \
+            nes/sndhrdw/*.c \
+            nes/mappers/*.c
+          do
+            echo "Compiling $SRC"
+            arm-none-eabi-gcc \
+              -mcpu=cortex-m7 \
+              -mthumb \
+              -O3 \
+              -std=gnu99 \
+              -I nes \
+              -c "$SRC" \
+              -o "objects/$(basename "$SRC" .c).o" || exit 1
+          done
 
-      - name: Verify compiled CPU
+      - name: Create NES core library
         run: |
-          arm-none-eabi-size nofrendo/nes6502.o
+          cd nofrendo
+          arm-none-eabi-ar rcs libnescore.a objects/*.o
+          arm-none-eabi-size objects/*.o
+
+      - name: Upload NES core
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-Core
+          path: nofrendo/libnescore.a
+          if-no-files-found: error
