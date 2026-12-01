@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.3a
+name: Radiomaster NES v0.3b
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: NES full core integration test
+    name: NES integration layer test
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -46,17 +46,73 @@ jobs:
           sed -i '/#include "hw_config.h"/d' osd.h
           sed -i '1i #include <stdint.h>' osd.h
           sed -i '1i #include <stdint.h>' vid_drv.h
+
+          cat > edgetx_port.c <<'EOF'
+          #include <stdint.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include "noftypes.h"
+          #include "osd.h"
+          #include "gui.h"
+          #include "nes/nes_rom.h"
+
+          rgb_t gui_pal[GUI_TOTALCOLORS];
+          uint16 myPalette[256];
+
+          void *_my_malloc(int size)
+          {
+              if (size <= 0)
+                  return NULL;
+              return calloc(1, (size_t)size);
+          }
+
+          void _my_free(void **data)
+          {
+              if (data && *data)
+              {
+                  free(*data);
+                  *data = NULL;
+              }
+          }
+
+          void osd_getsoundinfo(sndinfo_t *info)
+          {
+              info->sample_rate = 22050;
+              info->bps = 16;
+          }
+
+          void vid_setpalette(rgb_t *pal)
+          {
+              for (int i = 0; i < 256; i++)
+              {
+                  myPalette[i] =
+                      ((pal[i].r & 0xF8) << 8) |
+                      ((pal[i].g & 0xFC) << 3) |
+                      (pal[i].b >> 3);
+              }
+          }
+
+          /* Link test only. ROM loading is disabled. */
+          void rom_free(rominfo_t **rominfo)
+          {
+              if (rominfo && *rominfo)
+                  abort();
+          }
+
+          EOF
+
           cd ../..
 
           cat >> CMakeLists.txt <<'EOF'
 
-          # Radiomaster NES v0.3a
+          # Radiomaster NES v0.3b
           set(NES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/radiomaster_nes/nes")
 
           file(GLOB NES_MAPPERS "${NES_DIR}/mappers/*.c")
           file(GLOB NES_AUDIO "${NES_DIR}/sndhrdw/*.c")
 
           add_library(radiomaster_nes STATIC
+            ${NES_DIR}/edgetx_port.c
             ${NES_DIR}/cpu/nes6502.c
             ${NES_DIR}/nes/nes.c
             ${NES_DIR}/nes/nes_ppu.c
@@ -79,7 +135,7 @@ jobs:
 
           EOF
 
-      - name: Compile full NES engine
+      - name: Compile NES firmware
         env:
           FLAVOR: tx15
           CMAKE_BUILD_PARALLEL_LEVEL: 4
@@ -95,13 +151,15 @@ jobs:
           arm-none-eabi-nm -C "$ELF" > nes-symbols.txt
           grep 'nes6502_execute' nes-symbols.txt
           grep 'nes_create' nes-symbols.txt
+          grep 'ppu_create' nes-symbols.txt
+          grep 'apu_create' nes-symbols.txt
           ls -lh tx15-*.uf2
 
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v03-diagnostics
+          name: Radiomaster-NES-v03b-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
