@@ -27,18 +27,20 @@ jobs:
       - name: Verify ARM compiler
         run: arm-none-eabi-gcc --version
 
+      - name: Remove hardware dependencies
+        run: |
+          cd nofrendo
+          sed -i '/#include "edx_xprintf.h"/d' nes/log.h
+
       - name: Compile NES CPU
         run: |
           cd nofrendo
-          INC=$(find . -name edx_xprintf.h -printf '%h\n' | head -1)
-          test -n "$INC"
           arm-none-eabi-gcc \
             -mcpu=cortex-m7 \
             -mthumb \
             -O3 \
             -std=gnu99 \
             -I nes \
-            -I "$INC" \
             -c nes/cpu/nes6502.c \
             -o nes6502.o
 
