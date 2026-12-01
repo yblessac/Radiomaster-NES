@@ -1,0 +1,46 @@
+name: Build Radiomaster NES
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build TX15 firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    container:
+      image: ghcr.io/edgetx/edgetx-dev:latest
+      volumes:
+        - ${{ github.workspace }}:/src
+
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Fetch build dependencies
+        uses: ./.github/actions/fetch_deps
+
+      - name: Compile TX15 firmware
+        env:
+          FLAVOR: tx15
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
+        run: |
+          echo "Building RadioMaster TX15 firmware"
+          ./tools/build-gh.sh
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-TX15
+          path: |
+            *.bin
+            LICENSE
+            fw.json
+          retention-days: 30
+          if-no-files-found: error
