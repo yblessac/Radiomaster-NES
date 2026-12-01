@@ -1,0 +1,107 @@
+name: Radiomaster NES v0.3a
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - nes-v01
+    paths:
+      - '.github/workflows/build_nes_v03.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: NES full core integration test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    container:
+      image: ghcr.io/edgetx/edgetx-dev:latest
+      volumes:
+        - ${{ github.workspace }}:/src
+
+    steps:
+      - name: Check out EdgeTX
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Fetch build dependencies
+        uses: ./.github/actions/fetch_deps
+
+      - name: Fetch NES source
+        run: |
+          git clone https://gitlab.com/edx_twin3/nofrendo.git /tmp/nofrendo
+          git -C /tmp/nofrendo checkout 63a71ff6e835d9f58fb7bf4774c8ceb42624832b
+
+      - name: Prepare NES engine
+        run: |
+          mkdir -p radio/src/radiomaster_nes
+          cp -r /tmp/nofrendo/nes radio/src/radiomaster_nes/
+
+          cd radio/src/radiomaster_nes/nes
+          sed -i '/#include "edx_xprintf.h"/d' log.h
+          sed -i '/#include "hw_config.h"/d' osd.h
+          cd ../..
+
+          cat >> CMakeLists.txt <<'EOF'
+
+          # Radiomaster NES v0.3a
+          set(NES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/radiomaster_nes/nes")
+
+          file(GLOB NES_MAPPERS "${NES_DIR}/mappers/*.c")
+          file(GLOB NES_AUDIO "${NES_DIR}/sndhrdw/*.c")
+
+          add_library(radiomaster_nes STATIC
+            ${NES_DIR}/cpu/nes6502.c
+            ${NES_DIR}/nes/nes.c
+            ${NES_DIR}/nes/nes_ppu.c
+            ${NES_DIR}/nes/nes_mmc.c
+            ${NES_DIR}/nes/nesinput.c
+            ${NES_DIR}/nes/nes_pal.c
+            ${NES_DIR}/nes/mmclist.c
+            ${NES_DIR}/bitmap.c
+            ${NES_MAPPERS}
+            ${NES_AUDIO}
+          )
+
+          target_include_directories(radiomaster_nes PRIVATE ${NES_DIR})
+          target_compile_options(radiomaster_nes PRIVATE -O3 -Wno-error)
+          target_link_libraries(firmware PRIVATE radiomaster_nes)
+          target_link_options(firmware PRIVATE
+            "-Wl,-u,nes6502_execute"
+            "-Wl,-u,nes_create"
+          )
+
+          EOF
+
+      - name: Compile full NES engine
+        env:
+          FLAVOR: tx15
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
+        run: |
+          set -o pipefail
+          ./tools/build-gh.sh 2>&1 | tee nes-build.log
+        shell: bash
+
+      - name: Verify integration
+        run: |
+          ELF=$(find build -name firmware.elf -print -quit)
+          test -n "$ELF"
+          arm-none-eabi-nm -C "$ELF" > nes-symbols.txt
+          grep 'nes6502_execute' nes-symbols.txt
+          grep 'nes_create' nes-symbols.txt
+          ls -lh tx15-*.uf2
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-v03-diagnostics
+          path: |
+            nes-build.log
+            nes-symbols.txt
+          if-no-files-found: warn
+          retention-days: 30
