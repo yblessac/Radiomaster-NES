@@ -359,6 +359,38 @@ TEST_F(ArenaInsertDeleteTest, InsertDeleteCustomFn)
   EXPECT_EQ(customFnAddress(1)->func, FUNC_TRAINER);
 }
 
+TEST_F(ArenaInsertDeleteTest, InsertCustomFnAppendsAndStopsAtMax)
+{
+  EXPECT_EQ(getCustomFnCount(), 0);
+  EXPECT_FALSE(insertCustomFn(1));  // past the end
+  for (uint8_t i = 0; i < MAX_SPECIAL_FUNCTIONS; i++) {
+    ASSERT_TRUE(insertCustomFn(i)) << "append " << (int)i;
+    customFnAddress(i)->swtch = SwitchRef_(SWITCH_TYPE_SWITCH, i);
+  }
+  EXPECT_EQ(getCustomFnCount(), MAX_SPECIAL_FUNCTIONS);
+  EXPECT_FALSE(insertCustomFn(0));
+  EXPECT_FALSE(insertCustomFn(MAX_SPECIAL_FUNCTIONS));
+  EXPECT_EQ(customFnAddress(MAX_SPECIAL_FUNCTIONS - 1)->swtch.index,
+            MAX_SPECIAL_FUNCTIONS - 1);
+
+  while (getCustomFnCount()) deleteCustomFn(0);
+}
+
+TEST_F(ArenaInsertDeleteTest, InsertDeleteGlobalFn)
+{
+  uint8_t count = getGlobalFnCount();
+  ASSERT_TRUE(insertGlobalFn(count));
+  globalFnAddress(count)->swtch = SwitchRef_(SWITCH_TYPE_SWITCH, 3);
+  ASSERT_TRUE(insertGlobalFn(count));  // insert before it
+  EXPECT_EQ(getGlobalFnCount(), count + 2);
+  EXPECT_TRUE(globalFnAddress(count)->swtch.isNone());
+  EXPECT_EQ(globalFnAddress(count + 1)->swtch, (SwitchRef_(SWITCH_TYPE_SWITCH, 3)));
+
+  deleteGlobalFn(count);
+  deleteGlobalFn(count);
+  EXPECT_EQ(getGlobalFnCount(), count);
+}
+
 TEST_F(ArenaInsertDeleteTest, ClearCustomFn)
 {
   customFnAllocAt(3)->swtch = SwitchRef_(SWITCH_TYPE_SWITCH, 5);

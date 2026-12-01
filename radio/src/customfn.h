@@ -37,8 +37,10 @@ CustomFunctionData* customFnAllocAt(uint8_t idx);
 // Remove trailing empty elements (swtch.isNone()) from the custom function section
 void customFnTrimTrailing();
 
-// Insert a blank special function at 'idx', shifting subsequent ones down
-void insertCustomFn(uint8_t idx);
+// Insert a blank special function at 'idx' (idx == count appends),
+// shifting subsequent ones down. Returns false if the list already has
+// MAX_SPECIAL_FUNCTIONS entries or the arena is full.
+bool insertCustomFn(uint8_t idx);
 
 // Delete the special function at 'idx', shifting subsequent ones up
 void deleteCustomFn(uint8_t idx);
@@ -53,6 +55,6 @@ uint8_t getGlobalFnCount();
 CustomFunctionData* globalFnAddress(uint8_t idx);
 CustomFunctionData* globalFnAllocAt(uint8_t idx);
 void globalFnTrimTrailing();
-void insertGlobalFn(uint8_t idx);
+bool insertGlobalFn(uint8_t idx);
 void deleteGlobalFn(uint8_t idx);
 void clearGlobalFn(uint8_t idx);

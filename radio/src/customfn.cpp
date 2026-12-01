@@ -58,12 +58,15 @@ void customFnTrimTrailing()
   g_modelArena.trimTrailingEmpty(ARENA_CUSTOM_FN, customFnIsEmpty);
 }
 
-void insertCustomFn(uint8_t idx)
+bool insertCustomFn(uint8_t idx)
 {
+  uint8_t count = getCustomFnCount();
+  if (count >= MAX_SPECIAL_FUNCTIONS || idx > count) return false;
   if (!g_modelArena.insertInSection(ARENA_CUSTOM_FN, idx,
                                      sizeof(CustomFunctionData)))
-    return;
+    return false;
   storageDirty(EE_MODEL);
+  return true;
 }
 
 void deleteCustomFn(uint8_t idx)
@@ -111,12 +114,15 @@ void globalFnTrimTrailing()
   g_radioArena.trimTrailingEmpty(RADIO_ARENA_CUSTOM_FN, customFnIsEmpty);
 }
 
-void insertGlobalFn(uint8_t idx)
+bool insertGlobalFn(uint8_t idx)
 {
+  uint8_t count = getGlobalFnCount();
+  if (count >= MAX_SPECIAL_FUNCTIONS || idx > count) return false;
   if (!g_radioArena.insertInSection(RADIO_ARENA_CUSTOM_FN, idx,
                                      sizeof(CustomFunctionData)))
-    return;
+    return false;
   storageDirty(EE_GENERAL);
+  return true;
 }
 
 void deleteGlobalFn(uint8_t idx)
