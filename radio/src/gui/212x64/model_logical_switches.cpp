@@ -68,7 +68,10 @@ void onLogicalSwitchesMenu(const char *result)
   }
   else if (result == STR_PASTE) {
     cs = lswAllocAt(sub);
-    if (!cs) return;
+    if (!cs) {
+      POPUP_WARNING(STR_MEMORYWARNING);
+      return;
+    }
     *cs = clipboard.data.csw;
     storageDirty(EE_MODEL);
   }
@@ -81,7 +84,9 @@ void onLogicalSwitchesMenu(const char *result)
 
 void menuModelLogicalSwitches(event_t event)
 {
-  MENU(STR_MENULOGICALSWITCHES, menuTabModel, MENU_MODEL_LOGICAL_SWITCHES, MAX_LOGICAL_SWITCHES, { NAVIGATION_LINE_BY_LINE|LS_FIELD_LAST/*repeated...*/ });
+  // Logical switches that exist + one line to create a new one
+  uint8_t lsRows = min<uint8_t>(getLswCount() + 1, MAX_LOGICAL_SWITCHES);
+  MENU(STR_MENULOGICALSWITCHES, menuTabModel, MENU_MODEL_LOGICAL_SWITCHES, lsRows, { NAVIGATION_LINE_BY_LINE|LS_FIELD_LAST/*repeated...*/ });
 
   // Reclaim trailing empty slots when exiting edit mode
   if (event == EVT_KEY_BREAK(KEY_EXIT) || event == EVT_KEY_LONG(KEY_EXIT))
@@ -106,12 +111,17 @@ void menuModelLogicalSwitches(event_t event)
   for (uint8_t i=0; i<NUM_BODY_LINES; ++i) {
     coord_t y = MENU_HEADER_HEIGHT + 1 + i*FH;
     k = i+menuVerticalOffset;
+    if (k >= lsRows) break;
     LcdFlags attr = (sub==k ? ((s_editMode>0) ? BLINK|INVERS : INVERS)  : 0);
     LcdFlags attr1 = (horz==1 ? attr : 0);
     LcdFlags attr2 = (horz==2 ? attr : 0);
     // Use lswAllocAt when editing to grow the arena on demand
     LogicalSwitchData * cs = (attr && s_editMode>0) ? lswAllocAt(k) : lswAddress(k);
-    if (!cs) continue;  // arena full
+    if (!cs) {  // arena full
+      s_editMode = 0;
+      POPUP_WARNING(STR_MEMORYWARNING);
+      cs = lswAddress(k);
+    }
 
     // CSW name
     SwitchRef sw = SwitchRef_(SWITCH_TYPE_LOGICAL, (uint16_t)k);
