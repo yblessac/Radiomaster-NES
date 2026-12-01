@@ -42,9 +42,12 @@ jobs:
           cp -r /tmp/nofrendo/nes radio/src/radiomaster_nes/
 
           cd radio/src/radiomaster_nes/nes
-          sed -i '/#include "edx_xprintf.h"/d' log.h
-          sed -i '/#include "hw_config.h"/d' osd.h
-          cd ../..
+sed -i '/#include "edx_xprintf.h"/d' log.h
+sed -i '/#include "hw_config.h"/d' osd.h
+sed -i '1i #include <stdint.h>' osd.h
+sed -i '1i #include <stdint.h>' vid_drv.h
+cd ../..
+
 
           cat >> CMakeLists.txt <<'EOF'
 
