@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.8
+name: Radiomaster NES v0.8a
 on:
   workflow_dispatch:
   push:
@@ -48,10 +48,9 @@ jobs:
           grep 'RadiomasterNesPage' nes-symbols.txt
           grep 'rm_nes_open' nes-symbols.txt
           grep 'rm_nes_frame' nes-symbols.txt
-          grep 'map0_intf' nes-symbols.txt
-          grep 'map1_intf' nes-symbols.txt
-          grep 'map4_intf' nes-symbols.txt
-          grep 'map9_intf' nes-symbols.txt
+          for id in 0 1 2 3 4 7 8 9 10 11 15 16 18 21 22 23 25 32 33 34 41 46 64 65 66 70 73 75 78 79 85 87 93 94 160 229 231; do
+            grep -E " map${id}_intf$" nes-symbols.txt
+          done
           grep 'radiomasterNesQueueAudio' nes-symbols.txt
           grep 'radiomasterNesActive' nes-symbols.txt
           arm-none-eabi-strings "$ELF" > nes-strings.txt
@@ -63,7 +62,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v08-diagnostics
+          name: Radiomaster-NES-v08a-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
@@ -73,7 +72,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v08-TX15
+          name: Radiomaster-NES-v08a-TX15
           path: |
             tx15-*.uf2
             LICENSE

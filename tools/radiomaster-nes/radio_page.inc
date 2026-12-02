@@ -13,7 +13,7 @@
 #include "radiomaster_nes/nes/nes_session.h"
 
 static constexpr char nesRomFolder[] = "/NES";
-static constexpr char nesVersion[] = "v0.8";
+static constexpr char nesVersion[] = "v0.8a";
 
 static constexpr const char* nesKeys[] = {"1", "2", "3", "4", "5", "6", "SYS", "MDL"};
 static constexpr const char* nesActions[] = {"A", "B", "Select", "Start"};

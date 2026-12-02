@@ -1,4 +1,4 @@
-# Radiomaster NES v0.8
+# Radiomaster NES v0.8a
 
 Select a file under /NES, assign A, B, Select and Start from the four dropdowns
 and tap Play. Each action can use 1–6, SYS or MDL. Selecting an occupied button
@@ -14,8 +14,7 @@ special functions and transmitter battery monitoring remain active.
 The bounded reader accepts single-console NTSC iNES and compatible NES 2.0
 files (submapper zero, linear sizes, supported RAM layout), including a 512-byte
 trainer and four-screen flag. Payload limit is 1 MiB, subject to available RAM.
-Registered mapper numbers: 0, 1, 2, 3, 4, 7, 9, 10, 11, 15, 32, 33, 34, 65,
-66, 70, 75, 78, 79, 87, 93, 94 and 231. Mapper implementations vary in
+Registered mapper numbers (37): 0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 15, 16, 18, 21, 22, 23, 25, 32, 33, 34, 41, 46, 64, 65, 66, 70, 73, 75, 78, 79, 85, 87, 93, 94, 160, 229, 231. Mapper implementations vary in
 accuracy; PAL timing, FDS, battery save files and specialized controllers are
 outside this build.
 

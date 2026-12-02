@@ -97,7 +97,7 @@ int main(void)
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_IO);
   read = (struct reader){0, RomSize - 1};
   assert(rm_nes_open(read_rom, &read, RomSize - 1) == RM_NES_SIZE);
-  rom[6] = 0x80;
+  rom[6] = 0xc0;
   read = (struct reader){0, RomSize};
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_UNSUPPORTED);
   rom[6] = 0x90;
@@ -176,7 +176,7 @@ int main(void)
   }
   // Boot every additional mapper with the same program in every 8 KiB bank.
   // Read a trainer byte at $7000 and use it to set the visible backdrop.
-  const unsigned extra[] = {2,3,7,10,11,15,32,33,34,65,66,70,75,78,79,87,93,94,231};
+  const unsigned extra[] = {2, 3, 7, 8, 10, 11, 15, 16, 18, 21, 22, 23, 25, 32, 33, 34, 41, 46, 64, 65, 66, 70, 73, 75, 78, 79, 85, 87, 93, 94, 160, 229, 231};
   const unsigned size = 16 + 512 + 32768 + 8192;
   for (unsigned i = 0; i < sizeof(extra) / sizeof(*extra); ++i) {
     memset(rom, 0, size);

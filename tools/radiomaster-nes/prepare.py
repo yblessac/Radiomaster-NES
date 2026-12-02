@@ -75,12 +75,14 @@ registry = engine / "nes/mmclist.c"
 source = registry.read_text()
 start = source.index("extern mapintf_t map0_intf;")
 end = source.index("NULL};", start) + len("NULL};")
-mapper_ids = [0, 1, 2, 3, 4, 7, 9, 10, 11, 15, 32, 33, 34, 65, 66, 70, 75, 78, 79, 87, 93, 94, 231]
+mapper_ids = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 15, 16, 18, 21, 22, 23, 25, 32, 33, 34, 41, 46, 64, 65, 66, 70, 73, 75, 78, 79, 85, 87, 93, 94, 160, 229, 231]
 declarations = "\n".join(f"extern mapintf_t map{i}_intf;" for i in mapper_ids)
 entries = ", ".join(f"&map{i}_intf" for i in mapper_ids)
 registry.write_text(source[:start] + declarations + "\nmapintf_t *mappers[] = {" + entries + ", NULL};" + source[end:])
 # Compile exactly the same mapper sources on the desktop and transmitter.
-(engine / "mapper_sources.txt").write_text("\n".join(f"mappers/map{i:03}.c" for i in mapper_ids) + "\n")
+mapper_sources = {f"mappers/map{i:03}.c" if i not in (21, 22, 23, 25) else "mappers/mapvrc.c"
+                  for i in mapper_ids}
+(engine / "mapper_sources.txt").write_text("\n".join(sorted(mapper_sources)) + "\n")
 uxrom = engine / "mappers/map002.c"
 uxrom.write_text(uxrom.read_text().replace('   printf("map2_init.', '   nofrendo_log_printf("map2_init.'))
 
@@ -171,7 +173,10 @@ if "--host-only" not in sys.argv:
         path.write_text("extern bool radiomasterNesActive();\n" + source)
 
     patch("mixer.cpp", [
-        ("if (modelSFEnabled())", "if (modelSFEnabled() && !radiomasterNesActive())"),
+        ("    if (modelSFEnabled()) {", """    if (radiomasterNesActive()) {
+      // Preserve edge/repeat history so a held reset switch does not retrigger.
+      modelFunctionsContext.activeFunctions = 0;
+    } else if (modelSFEnabled()) {"""),
         ("    evalTimers(val, tick10ms);", "    if (!radiomasterNesActive()) evalTimers(val, tick10ms);"),
         ("if (mixWarning &", "if (!radiomasterNesActive() && mixWarning &"),
         ("checkTrainerSignalWarning();", "if (!radiomasterNesActive()) checkTrainerSignalWarning();"),
@@ -179,6 +184,9 @@ if "--host-only" not in sys.argv:
         ("inactivity.counter++;", "if (radiomasterNesActive()) inactivity.counter = 0; else inactivity.counter++;"),
     ])
     patch("edgetx.cpp", [
+        # Also gates the independent main-loop and Lua special-function dispatch.
+        ("return FEATURE_ENABLED(modelSFDisabled);",
+         "return !radiomasterNesActive() && FEATURE_ENABLED(modelSFDisabled);"),
         ("if (mixWarning &", "if (!radiomasterNesActive() && mixWarning &"),
         ("if (requiredBacklightBright == BACKLIGHT_FORCED_ON)", """if (radiomasterNesActive()) {
       currentBacklightBright = 0;
@@ -189,4 +197,12 @@ if "--host-only" not in sys.argv:
     patch("telemetry/telemetry.cpp", [
         ("if (TELEMETRY_STREAMING() && !IS_FAI_ENABLED())", "if (!radiomasterNesActive() && TELEMETRY_STREAMING() && !IS_FAI_ENABLED())"),
         ("!g_model.disableTelemetryWarning", "!radiomasterNesActive() && !g_model.disableTelemetryWarning"),
+    ])
+
+    patch("main.cpp", [
+        ("  if (modelSFEnabled())\n    evalUIFunctions",
+         """  if (radiomasterNesActive())
+    modelFunctionsContext.activeUIFunctions = 0;
+  else if (modelSFEnabled())
+    evalUIFunctions"""),
     ])
