@@ -1,6 +1,7 @@
 #include <atomic>
 
 #include "page.h"
+#include "choice.h"
 #include "filechoice.h"
 #include "hal/adc_driver.h"
 #include "hal/gpio.h"
@@ -12,7 +13,11 @@
 #include "radiomaster_nes/nes/nes_session.h"
 
 static constexpr char nesRomFolder[] = "/NES";
-static constexpr char nesVersion[] = "v0.7a";
+static constexpr char nesVersion[] = "v0.8";
+
+static constexpr const char* nesKeys[] = {"1", "2", "3", "4", "5", "6", "SYS", "MDL"};
+static constexpr const char* nesActions[] = {"A", "B", "Select", "Start"};
+static constexpr const char* nesControlsPath = "/NES/controls.bin";
 
 static std::atomic<bool> nesActive{false};
 
@@ -57,6 +62,7 @@ class RadiomasterNesPage : public Page
   {
     header->setTitle("RADIOMASTER NES");
     header->setTitle2(nesVersion);
+    loadControls();
     new FileChoice(body, {12, 12, 350, 36}, nesRomFolder, ".nes", FF_MAX_LFN,
                    [this]() { return romName.empty() ? std::string("Select game") : romName; },
                    [this](std::string name) { romName = std::move(name); },
@@ -65,7 +71,21 @@ class RadiomasterNesPage : public Page
       startRequested = true;
       return 0;
     });
-    status = new StaticText(body, {12, 110, LCD_W - 24, 45},
+    for (unsigned i = 0; i < 4; ++i) {
+      const coord_t x = 12 + (i % 2) * 206;
+      const coord_t y = 104 + (i / 2) * 42;
+      new StaticText(body, {x, y, 65, 36}, nesActions[i]);
+      new Choice(body, {coord_t(x + 70), y, 110, 36}, nesKeys, 0, 7,
+                 [this, i]() { return bindings[i]; },
+                 [this, i](int key) {
+                   if (bindings[i] == key) return;
+                   for (auto& binding : bindings)
+                     if (binding == key) binding = bindings[i];
+                   bindings[i] = key;
+                   if (!saveControls()) message("Controls active; SD save failed");
+                 }, nesActions[i]);
+    }
+    status = new StaticText(body, {12, 188, LCD_W - 24, 42},
                             "Choose a .nes file from /NES");
   }
 
@@ -88,14 +108,14 @@ class RadiomasterNesPage : public Page
       return;
     }
     const auto size = f_size(&file);
-    const auto result = size <= 16 + 384 * 1024
+    const auto result = size <= 16 + 512 + 1024 * 1024
                             ? rm_nes_open(readNesRom, &file, size)
                             : RM_NES_SIZE;
     const auto closeResult = f_close(&file);
     if (result != RM_NES_OK) {
       switch (result) {
-        case RM_NES_UNSUPPORTED: message("Unsupported mapper (supported: 0, 1, 4, 9)"); break;
-        case RM_NES_FORMAT: message("Unsupported format (use iNES 1.0)"); break;
+        case RM_NES_UNSUPPORTED: status->setText("Unsupported mapper " + std::to_string(rm_nes_mapper())); break;
+        case RM_NES_FORMAT: message("Unsupported cartridge format or board variant"); break;
         case RM_NES_REGION: message("PAL ROM. Use an NTSC version."); break;
         case RM_NES_SIZE: message("Unsupported or incomplete ROM size"); break;
         case RM_NES_MEMORY: message("Insufficient NES memory"); break;
@@ -122,9 +142,9 @@ class RadiomasterNesPage : public Page
     constexpr int guideWidth = 155;
     constexpr int guideX = LCD_W - guideWidth;
     new StaticText(body, {guideX, 15, guideWidth, 28}, "Right stick: Move");
-    new StaticText(body, {guideX, 49, guideWidth, 28}, "1: A    2: B");
-    new StaticText(body, {guideX, 83, guideWidth, 28}, "SYS: Select");
-    new StaticText(body, {guideX, 117, guideWidth, 28}, "MDL: Start");
+    for (unsigned i = 0; i < 4; ++i)
+      new StaticText(body, {guideX, coord_t(44 + i * 27), guideWidth, 27},
+                     std::string(nesKeys[bindings[i]]) + ": " + nesActions[i]);
     new TextButton(body, {guideX, 159, guideWidth - 10, 36}, "Full screen", [this]() {
       setFullScreen(true);
       return 0;
@@ -142,6 +162,7 @@ class RadiomasterNesPage : public Page
     oldRefreshPeriod = displayTimer->period;
     lv_timer_set_period(displayTimer, 15);
     nesActive = true;
+    audioQueue.stopAll();
     statsStart = lastTick = time_get_ms();
   }
 
@@ -174,11 +195,15 @@ class RadiomasterNesPage : public Page
     if (phase < 1000) return;
 
     static_assert(sizeof(lv_color_t) == sizeof(uint16_t), "RGB565 needed");
+    const int s2 = calibratedAnalogs[adcGetInputOffset(ADC_INPUT_FLEX) + 1];
+    const unsigned gain = limit<int>(0, s2 + RESX, 2 * RESX);
     const auto buttons = gamepad();
     while (phase >= 1000) {
       phase -= 1000;
       auto* output = phase < 1000 ? reinterpret_cast<uint16_t*>(pixels) : nullptr;
       const auto count = rm_nes_frame(buttons, output, pcm);
+      for (unsigned i = 0; i < count; ++i)
+        pcm[i] = int32_t(pcm[i]) * int32_t(gain) / (2 * RESX);
       radiomasterNesQueueAudio(pcm, count);
       ++frames;
     }
@@ -253,23 +278,55 @@ class RadiomasterNesPage : public Page
     nesActive = false;
   }
 
-  static unsigned gamepad()
+  void loadControls()
+  {
+    FIL file;
+    if (f_open(&file, nesControlsPath, FA_READ) != FR_OK) return;
+    uint8_t saved[4];
+    UINT got = 0;
+    bool ok = f_size(&file) == sizeof(saved) &&
+              f_read(&file, saved, sizeof(saved), &got) == FR_OK && got == sizeof(saved);
+    f_close(&file);
+    if (!ok) return;
+    unsigned used = 0;
+    for (auto key : saved) {
+      if (key >= 8 || (used & (1u << key))) return;
+      used |= 1u << key;
+    }
+    memcpy(bindings, saved, sizeof(saved));
+  }
+
+  bool saveControls()
+  {
+    FIL file;
+    if (f_open(&file, nesControlsPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return false;
+    UINT wrote = 0;
+    bool ok = f_write(&file, bindings, sizeof(bindings), &wrote) == FR_OK && wrote == sizeof(bindings);
+    return f_close(&file) == FR_OK && ok;
+  }
+
+  uint8_t bindings[4] = {0, 1, 6, 7};
+  unsigned gamepad()
   {
     constexpr int threshold = RESX / 3;
     const int horizontal = calibratedAnalogs[ADC_MAIN_RH];
     const int vertical = calibratedAnalogs[ADC_MAIN_RV];
-    static const auto buttonA = switchGetSwitchFromCustomIdx(0);
-    static const auto buttonB = switchGetSwitchFromCustomIdx(1);
+    static const uint8_t switches[] = {
+        switchGetSwitchFromCustomIdx(0), switchGetSwitchFromCustomIdx(1),
+        switchGetSwitchFromCustomIdx(2), switchGetSwitchFromCustomIdx(3),
+        switchGetSwitchFromCustomIdx(4), switchGetSwitchFromCustomIdx(5)};
     const auto keys = readKeys();
     unsigned buttons = 0;
     if (horizontal < -threshold) buttons |= RM_NES_LEFT;
     if (horizontal > threshold) buttons |= RM_NES_RIGHT;
     if (vertical > threshold) buttons |= RM_NES_UP;
     if (vertical < -threshold) buttons |= RM_NES_DOWN;
-    if (switchGetPosition(buttonA) != SWITCH_HW_UP) buttons |= RM_NES_A;
-    if (switchGetPosition(buttonB) != SWITCH_HW_UP) buttons |= RM_NES_B;
-    if (keys & (1u << KEY_MODEL)) buttons |= RM_NES_START;
-    if (keys & (1u << KEY_SYS)) buttons |= RM_NES_SELECT;
+    for (unsigned i = 0; i < 4; ++i) {
+      const unsigned key = bindings[i];
+      const bool pressed = key < 6 ? switchGetPosition(switches[key]) != SWITCH_HW_UP :
+                           (keys & (1u << (key == 6 ? KEY_SYS : KEY_MODEL))) != 0;
+      if (pressed) buttons |= 1u << i;
+    }
     return buttons;
   }
 

@@ -75,12 +75,14 @@ registry = engine / "nes/mmclist.c"
 source = registry.read_text()
 start = source.index("extern mapintf_t map0_intf;")
 end = source.index("NULL};", start) + len("NULL};")
-registry.write_text(source[:start] + """extern mapintf_t map0_intf;
-extern mapintf_t map1_intf;
-extern mapintf_t map4_intf;
-extern mapintf_t map9_intf;
-
-mapintf_t *mappers[] = {&map0_intf, &map1_intf, &map4_intf, &map9_intf, NULL};""" + source[end:])
+mapper_ids = [0, 1, 2, 3, 4, 7, 9, 10, 11, 15, 32, 33, 34, 65, 66, 70, 75, 78, 79, 87, 93, 94, 231]
+declarations = "\n".join(f"extern mapintf_t map{i}_intf;" for i in mapper_ids)
+entries = ", ".join(f"&map{i}_intf" for i in mapper_ids)
+registry.write_text(source[:start] + declarations + "\nmapintf_t *mappers[] = {" + entries + ", NULL};" + source[end:])
+# Compile exactly the same mapper sources on the desktop and transmitter.
+(engine / "mapper_sources.txt").write_text("\n".join(f"mappers/map{i:03}.c" for i in mapper_ids) + "\n")
+uxrom = engine / "mappers/map002.c"
+uxrom.write_text(uxrom.read_text().replace('   printf("map2_init.', '   nofrendo_log_printf("map2_init.'))
 
 # The first PPU context has no nametable pages attached yet.
 ppu = engine / "nes/nes_ppu.c"
@@ -159,3 +161,32 @@ if "--host-only" not in sys.argv:
         assert source.count(anchor) == 1, name
         source = source.replace(anchor, "bool radiomasterNesActive();\n\n" + anchor + "\n" + guard)
         path.write_text(source)
+
+    def patch(name, replacements):
+        path = radio / name
+        source = path.read_text()
+        for old, new in replacements:
+            assert old in source, (name, old)
+            source = source.replace(old, new)
+        path.write_text("extern bool radiomasterNesActive();\n" + source)
+
+    patch("mixer.cpp", [
+        ("if (modelSFEnabled())", "if (modelSFEnabled() && !radiomasterNesActive())"),
+        ("    evalTimers(val, tick10ms);", "    if (!radiomasterNesActive()) evalTimers(val, tick10ms);"),
+        ("if (mixWarning &", "if (!radiomasterNesActive() && mixWarning &"),
+        ("checkTrainerSignalWarning();", "if (!radiomasterNesActive()) checkTrainerSignalWarning();"),
+        ("AUDIO_POT_MIDDLE(i);", "if (!radiomasterNesActive()) AUDIO_POT_MIDDLE(i);"),
+        ("inactivity.counter++;", "if (radiomasterNesActive()) inactivity.counter = 0; else inactivity.counter++;"),
+    ])
+    patch("edgetx.cpp", [
+        ("if (mixWarning &", "if (!radiomasterNesActive() && mixWarning &"),
+        ("if (requiredBacklightBright == BACKLIGHT_FORCED_ON)", """if (radiomasterNesActive()) {
+      currentBacklightBright = 0;
+      BACKLIGHT_ENABLE();
+      resetBacklightTimeout();
+    } else if (requiredBacklightBright == BACKLIGHT_FORCED_ON)"""),
+    ])
+    patch("telemetry/telemetry.cpp", [
+        ("if (TELEMETRY_STREAMING() && !IS_FAI_ENABLED())", "if (!radiomasterNesActive() && TELEMETRY_STREAMING() && !IS_FAI_ENABLED())"),
+        ("!g_model.disableTelemetryWarning", "!radiomasterNesActive() && !g_model.disableTelemetryWarning"),
+    ])

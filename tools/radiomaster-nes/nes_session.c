@@ -12,6 +12,9 @@
 
 enum { BankSize = 8192, Overdraw = 8, Pitch = RM_NES_WIDTH + 2 * Overdraw };
 
+static unsigned detected_mapper;
+unsigned rm_nes_mapper(void) { return detected_mapper; }
+
 static nes_t *session;
 static rominfo_t *pending_cart;
 static bitmap_t *surface;
@@ -122,32 +125,33 @@ enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size)
   if (size < sizeof(header)) return RM_NES_SIZE;
   if (!read(context, header, sizeof(header))) return RM_NES_IO;
 
-  // iNES 1.0, single cartridge system, no trainer or four-screen VRAM.
-  if (memcmp(header, "NES\x1a", 4) || (header[6] & 0x0C) || (header[7] & 0x0F))
-    return RM_NES_FORMAT;
-  if (header[9] & 1) return RM_NES_REGION;
-
-  const unsigned mapper = (header[6] >> 4) | (header[7] & 0xF0);
+  if (memcmp(header, "NES\x1a", 4) || (header[7] & 3)) return RM_NES_FORMAT;
+  const unsigned version = header[7] & 12;
+  if (version && version != 8) return RM_NES_FORMAT;
+  detected_mapper = (header[6] >> 4) | (header[7] & 0xF0);
+  if (version == 8) {
+    detected_mapper |= (header[8] & 15) << 8;
+    if ((header[8] >> 4) || header[9] || header[14] || header[15] > 1)
+      return RM_NES_FORMAT;
+    // The port maps one 8 KiB work RAM bank and one 8 KiB CHR RAM bank.
+    for (unsigned i = 10; i <= 11; ++i) {
+      unsigned ram = header[i] & 15, nvram = header[i] >> 4;
+      if (ram > 7 || nvram > 7 || (ram && nvram)) return RM_NES_FORMAT;
+    }
+    if (header[5] && header[11]) return RM_NES_FORMAT;
+    if ((header[12] & 3) == 1 || (header[12] & 3) == 3) return RM_NES_REGION;
+  } else if (header[9] & 1) return RM_NES_REGION;
+  const unsigned mapper = detected_mapper;
+  if (!mmc_peek(mapper)) return RM_NES_UNSUPPORTED;
   const unsigned prg = header[4], chr = header[5];
-  switch (mapper) {
-    case 0:
-      if (!prg || prg > 2 || chr > 1) return RM_NES_SIZE;
-      break;
-    case 1:
-      if (prg < 2 || prg > 16 || chr > 16) return RM_NES_SIZE;
-      break;
-    case 4:
-      if (prg < 2 || prg > 16 || !chr || chr > 16) return RM_NES_SIZE;
-      break;
-    case 9:
-      if (prg != 8 || chr != 16) return RM_NES_SIZE;
-      break;
-    default:
-      return RM_NES_UNSUPPORTED;
-  }
-
+  if (!prg || ((mapper != 0 && mapper != 3) && prg < 2)) return RM_NES_SIZE;
+  if ((mapper == 0 && (prg > 2 || chr > 1)) ||
+      (mapper == 3 && (prg > 2 || !chr)) ||
+      (mapper == 9 && (prg != 8 || chr != 16))) return RM_NES_SIZE;
   const unsigned prg_size = prg * 2 * BankSize, chr_size = chr * BankSize;
-  if (size != sizeof(header) + prg_size + chr_size) return RM_NES_SIZE;
+  const unsigned trainer = (header[6] & 4) ? 512 : 0;
+  if (prg_size + chr_size > 1024 * 1024 ||
+      size != sizeof(header) + trainer + prg_size + chr_size) return RM_NES_SIZE;
 
   rominfo_t *cart = calloc(1, sizeof(*cart));
   if (!cart) return RM_NES_MEMORY;
@@ -156,6 +160,7 @@ enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size)
   cart->sram_banks = 8;
   cart->vram_banks = chr ? 0 : 1;
   cart->mapper_number = mapper;
+  if (header[6] & 8) cart->flags |= ROM_FLAG_FOURSCREEN;
   cart->mirror = header[6] & 1 ? MIRROR_VERT : MIRROR_HORIZ;
   cart->rom = malloc(prg_size);
   if (chr) cart->vrom = malloc(chr_size);
@@ -165,7 +170,8 @@ enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size)
     rom_free(&cart);
     return RM_NES_MEMORY;
   }
-  if (!read(context, cart->rom, prg_size) ||
+  if ((trainer && !read(context, cart->sram + 0x1000, trainer)) ||
+      !read(context, cart->rom, prg_size) ||
       (chr && !read(context, cart->vrom, chr_size))) {
     rom_free(&cart);
     return RM_NES_IO;

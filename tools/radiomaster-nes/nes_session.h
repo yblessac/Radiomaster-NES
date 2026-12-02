@@ -38,6 +38,7 @@ enum rm_nes_result {
 };
 
 enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size);
+unsigned rm_nes_mapper(void);
 unsigned rm_nes_frame(unsigned buttons, uint16_t *pixels, int16_t *samples);
 void rm_nes_set_video_size(unsigned width, unsigned height);
 void rm_nes_close(void);

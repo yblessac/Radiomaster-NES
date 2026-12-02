@@ -1,4 +1,33 @@
-# Radiomaster NES v0.7a
+# Radiomaster NES v0.8
+
+Select a file under /NES, assign A, B, Select and Start from the four dropdowns
+and tap Play. Each action can use 1–6, SYS or MDL. Selecting an occupied button
+swaps the two actions. The right stick provides direction. Controls are saved
+to /NES/controls.bin and shown beside the small game view.
+
+S2 adjusts NES audio from mute to the radio's configured listening level.
+During play the screen stays fully lit, model timers pause, model special
+functions pause, and mixer, trainer, telemetry and stick-centre warnings are
+suppressed. Leaving the game resumes the normal radio settings. Global
+special functions and transmitter battery monitoring remain active.
+
+The bounded reader accepts single-console NTSC iNES and compatible NES 2.0
+files (submapper zero, linear sizes, supported RAM layout), including a 512-byte
+trainer and four-screen flag. Payload limit is 1 MiB, subject to available RAM.
+Registered mapper numbers: 0, 1, 2, 3, 4, 7, 9, 10, 11, 15, 32, 33, 34, 65,
+66, 70, 75, 78, 79, 87, 93, 94 and 231. Mapper implementations vary in
+accuracy; PAL timing, FDS, battery save files and specialized controllers are
+outside this build.
+
+Native synthetic ROMs exercise boot and display output for each registered
+mapper, trainer placement, basic NES 2.0 parsing, controls, PCM, scaling and
+selected MMC1/MMC2/MMC3 banking. No commercial games are included. Hardware
+checks still needed: timer value before/after play, throttle-triggered alerts,
+brightness through the configured timeout, S2 range, saved bindings after
+relaunch, actual game compatibility, RF state and sustained frame rate.
+
+## Previous versions
+
 
 v0.5 passed the native smoke test but firmware linking failed because the
 full mapper registry pulled the mapper 2 console output into EdgeTX.
