@@ -16,6 +16,7 @@ static nes_t *session;
 static rominfo_t *pending_cart;
 static bitmap_t *surface;
 static uint8_t *indexed_pixels;
+static unsigned audio_phase;
 static nesinput_t pad = {INP_JOYPAD0, 0};
 
 rgb_t gui_pal[GUI_TOTALCOLORS];
@@ -52,7 +53,7 @@ int nofrendo_log_printf(const char *format, ...)
 
 void osd_getsoundinfo(sndinfo_t *info)
 {
-  info->sample_rate = 24000;
+  info->sample_rate = RM_NES_AUDIO_RATE;
   info->bps = 16;
 }
 
@@ -94,6 +95,7 @@ void rm_nes_close(void)
   free(indexed_pixels);
   indexed_pixels = NULL;
   pad.data = 0;
+  audio_phase = 0;
 }
 
 enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size)
@@ -161,19 +163,21 @@ enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size)
   return RM_NES_OK;
 }
 
-void rm_nes_frame(unsigned buttons, uint16_t *pixels)
+unsigned rm_nes_frame(unsigned buttons, uint16_t *pixels, int16_t *samples)
 {
-  if (!session) return;
+  if (!session) return 0;
   pad.data = buttons;
   nes_step_frame();
 
-  // Advance the APU even though this version has no speaker output.
-  int16_t samples[400];
-  apu_process(samples, 400);
+  audio_phase += RM_NES_AUDIO_RATE;
+  const unsigned count = audio_phase / 60;
+  audio_phase %= 60;
+  apu_process(samples, count);
 
   for (unsigned y = 0; y < RM_NES_HEIGHT; ++y) {
     const uint8_t *line = surface->line[y + 8];
     for (unsigned x = 0; x < RM_NES_WIDTH; ++x)
       *pixels++ = myPalette[line[x]];
   }
+  return count;
 }

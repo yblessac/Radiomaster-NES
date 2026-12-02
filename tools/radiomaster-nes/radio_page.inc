@@ -1,3 +1,5 @@
+#include <atomic>
+
 #include "page.h"
 #include "hal/adc_driver.h"
 #include "hal/key_driver.h"
@@ -7,11 +9,14 @@
 
 static constexpr char nesRomPath[] = "/NES/PunchOut.nes";
 
-static bool nesActive = false;
+static std::atomic<bool> nesActive{false};
+
+void radiomasterNesClearAudio();
+void radiomasterNesQueueAudio(const int16_t* samples, unsigned count);
 
 bool radiomasterNesActive()
 {
-  return nesActive;
+  return nesActive.load(std::memory_order_relaxed);
 }
 
 static bool nesRfOff()
@@ -45,7 +50,7 @@ class RadiomasterNesPage : public Page
   RadiomasterNesPage() : Page(ICON_RADIO_TOOLS, PAD_ZERO)
   {
     header->setTitle("RADIOMASTER NES");
-    header->setTitle2("v0.5");
+    header->setTitle2("v0.5a");
     if (!nesRfOff()) {
       message("Blocked: turn both RF modules off");
       return;
@@ -88,16 +93,18 @@ class RadiomasterNesPage : public Page
                          LV_IMG_CF_TRUE_COLOR);
     lv_obj_align(canvas, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_clear_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
+    static_assert(AUDIO_SAMPLE_RATE == RM_NES_AUDIO_RATE, "NES sample rate mismatch");
+    radiomasterNesClearAudio();
+    displayTimer = lv_disp_get_default()->refr_timer;
+    oldRefreshPeriod = displayTimer->period;
+    lv_timer_set_period(displayTimer, 15);
     nesActive = true;
-    lastTick = time_get_ms();
+    statsStart = lastTick = time_get_ms();
   }
 
   ~RadiomasterNesPage() override
   {
-    if (active) {
-      nesActive = false;
-      rm_nes_close();
-    }
+    if (active) finish();
     free(pixels);
   }
 
@@ -119,8 +126,16 @@ class RadiomasterNesPage : public Page
     phase -= 1000;
 
     static_assert(sizeof(lv_color_t) == sizeof(uint16_t), "RGB565 needed");
-    rm_nes_frame(gamepad(), reinterpret_cast<uint16_t*>(pixels));
+    const auto count = rm_nes_frame(gamepad(), reinterpret_cast<uint16_t*>(pixels), pcm);
+    radiomasterNesQueueAudio(pcm, count);
     lv_obj_invalidate(canvas);
+    ++frames;
+    if (now - statsStart >= 1000) {
+      const auto fps = (frames * 1000 + (now - statsStart) / 2) / (now - statsStart);
+      header->setTitle2("v0.5a | " + std::to_string(fps) + " emu FPS");
+      statsStart = now;
+      frames = 0;
+    }
   }
 
  protected:
@@ -136,10 +151,17 @@ class RadiomasterNesPage : public Page
   void stop(const char* reason)
   {
     if (canvas) lv_obj_add_flag(canvas, LV_OBJ_FLAG_HIDDEN);
+    finish();
+    message(reason);
+  }
+
+  void finish()
+  {
+    if (displayTimer) lv_timer_set_period(displayTimer, oldRefreshPeriod);
+    radiomasterNesClearAudio();
     rm_nes_close();
     active = false;
     nesActive = false;
-    message(reason);
   }
 
   static unsigned gamepad()
@@ -161,10 +183,15 @@ class RadiomasterNesPage : public Page
     return buttons;
   }
 
+  int16_t pcm[RM_NES_AUDIO_MAX];
   bool active = false;
   lv_color_t* pixels = nullptr;
   lv_obj_t* canvas = nullptr;
+  lv_timer_t* displayTimer = nullptr;
+  uint32_t oldRefreshPeriod = 0;
   uint32_t lastTick = 0;
+  uint32_t statsStart = 0;
+  unsigned frames = 0;
   unsigned phase = 0;
 };
 

@@ -43,6 +43,29 @@ for pad in (0, 1):
     source = source.replace(anchor, f"   if (pad{pad}_readcount >= 8) return 0x41;\n{anchor}")
 inputs.write_text(source)
 
+# The bounded ROM reader accepts MMC2 only. Do not link the public
+# registry's other mappers, some of which depend on host console I/O.
+registry = engine / "nes/mmclist.c"
+source = registry.read_text()
+start = source.index("extern mapintf_t map0_intf;")
+end = source.index("NULL};", start) + len("NULL};")
+registry.write_text(source[:start] + """extern mapintf_t map9_intf;
+
+mapintf_t *mappers[] = {&map9_intf, NULL};""" + source[end:])
+
+# The first PPU context has no nametable pages attached yet.
+ppu = engine / "nes/nes_ppu.c"
+source = ppu.read_text()
+anchor = "   ppu = *src_ppu;\n"
+assert source.count(anchor) == 1
+ppu.write_text(source.replace(anchor, anchor + """
+   if (NULL == src_ppu->page[8])
+   {
+      ppu_mirror(0, 0, 1, 1);
+      return;
+   }
+"""))
+
 for name in ("nes_session.c", "nes_session.h"):
     shutil.copyfile(here / name, engine / name)
 shutil.copyfile(here / "engine.cmake", port / "engine.cmake")
@@ -78,3 +101,29 @@ if "--host-only" not in sys.argv:
         anchor, "sleep_until(&next_tick, radiomasterNesActive() ? 5 : MENU_TASK_PERIOD);"
     )
     tasks.write_text(source)
+
+    audio = radio / "audio.cpp"
+    source = audio.read_text()
+    anchor = "#define RIFF_CHUNK_SIZE"
+    assert source.count(anchor) == 1
+    source = source.replace(anchor, (here / "audio_mix.inc").read_text() + "\n" + anchor)
+    anchor = "    // push the buffer if needed"
+    assert source.count(anchor) == 1
+    source = source.replace(anchor, """    result = mixRadiomasterNes(buffer, fade);
+    if (result > 0) size = max(size, result);
+
+""" + anchor)
+    audio.write_text(source)
+
+    for name, anchor, guard in (
+        ("pulses/pulses.cpp", "uint8_t getRequiredProtocol(uint8_t module)",
+         "  if (radiomasterNesActive()) return PROTOCOL_CHANNELS_NONE;"),
+        ("hal/module_port.cpp", "void modulePortSetPower(uint8_t module, uint8_t enable)",
+         "  if (enable && radiomasterNesActive()) return;"),
+    ):
+        path = radio / name
+        source = path.read_text()
+        anchor += "\n{"
+        assert source.count(anchor) == 1, name
+        source = source.replace(anchor, "bool radiomasterNesActive();\n\n" + anchor + "\n" + guard)
+        path.write_text(source)

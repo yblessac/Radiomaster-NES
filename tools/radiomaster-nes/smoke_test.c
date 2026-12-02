@@ -7,6 +7,7 @@
 enum { RomSize = 262160 };
 static uint8_t rom[RomSize];
 static uint16_t pixels[RM_NES_WIDTH * RM_NES_HEIGHT];
+static int16_t samples[RM_NES_AUDIO_MAX];
 
 struct reader {
   unsigned offset;
@@ -30,6 +31,10 @@ int main(void)
   memcpy(rom, header, sizeof(header));
 
   const uint8_t program[] = {
+    0xa9, 0x01, 0x8d, 0x15, 0x40,   // Enable pulse channel 1
+    0xa9, 0x3f, 0x8d, 0x00, 0x40,   // Constant volume and length halt
+    0xa9, 0x80, 0x8d, 0x02, 0x40,   // Timer low byte
+    0xa9, 0x08, 0x8d, 0x03, 0x40,   // Timer high byte and length
     0xa9, 0x01,             // LDA #1
     0x8d, 0x00, 0xa0,       // STA $A000 (MMC2 bank 1 at $8000)
     0x4c, 0x00, 0x80        // JMP $8000
@@ -64,13 +69,21 @@ int main(void)
     read = (struct reader){0, RomSize};
     assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_OK);
     assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_BUSY);
-    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(0, pixels);
+    unsigned generated = 0;
+    int audible = 0;
+    for (int frame = 0; frame < 3; ++frame) {
+      unsigned count = rm_nes_frame(0, pixels, samples);
+      generated += count;
+      for (unsigned i = 0; i < count; ++i)
+        audible |= samples[i] != 0;
+    }
+    assert(generated == 1600 && audible);
     uint16_t colour = pixels[0];
     assert(colour != 0);
-    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(RM_NES_A, pixels);
+    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(RM_NES_A, pixels, samples);
     assert(pixels[0] != 0 && pixels[0] != colour);
     rm_nes_close();
     rm_nes_close();
   }
-  puts("MMC2 PRG switching, RGB565, input, loader errors and restart passed");
+  puts("MMC2 PRG switching, RGB565, input, PCM, loader errors and restart passed");
 }
