@@ -2,6 +2,7 @@
 
 #include "page.h"
 #include "hal/adc_driver.h"
+#include "hal/gpio.h"
 #include "hal/key_driver.h"
 #include "os/time.h"
 #include "pulses/pulses.h"
@@ -27,7 +28,8 @@ static bool nesRfOff()
         modulePortPowered(module))
       return false;
   }
-  return true;
+  // TX15 drives both module power-enable pins high to turn power on.
+  return !gpio_read(INTMODULE_PWR_GPIO) && !gpio_read(EXTMODULE_PWR_GPIO);
 }
 
 static int readNesRom(void* context, void* destination, unsigned length)
@@ -50,7 +52,7 @@ class RadiomasterNesPage : public Page
   RadiomasterNesPage() : Page(ICON_RADIO_TOOLS, PAD_ZERO)
   {
     header->setTitle("RADIOMASTER NES");
-    header->setTitle2("v0.5b");
+    header->setTitle2("v0.5c");
     if (!nesRfOff()) {
       message("Blocked: turn both RF modules off");
       return;
@@ -132,7 +134,7 @@ class RadiomasterNesPage : public Page
     ++frames;
     if (now - statsStart >= 1000) {
       const auto fps = (frames * 1000 + (now - statsStart) / 2) / (now - statsStart);
-      header->setTitle2("v0.5b | " + std::to_string(fps) + " emu FPS");
+      header->setTitle2("v0.5c | " + std::to_string(fps) + " emu FPS");
       statsStart = now;
       frames = 0;
     }

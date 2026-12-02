@@ -84,13 +84,16 @@ ppu = engine / "nes/nes_ppu.c"
 source = ppu.read_text()
 anchor = "   ppu = *src_ppu;\n"
 assert source.count(anchor) == 1
-ppu.write_text(source.replace(anchor, anchor + """
+source = source.replace(anchor, anchor + """
    if (NULL == src_ppu->page[8])
    {
       ppu_mirror(0, 0, 1, 1);
       return;
    }
-"""))
+""")
+anchor = "      uint32 bg_clear = FULLBG | FULLBG << 8 | FULLBG << 16 | FULLBG << 24;"
+assert source.count(anchor) == 1
+ppu.write_text(source.replace(anchor, "      uint32 bg_clear = (uint32)FULLBG * 0x01010101u;"))
 
 for name in ("nes_session.c", "nes_session.h"):
     shutil.copyfile(here / name, engine / name)

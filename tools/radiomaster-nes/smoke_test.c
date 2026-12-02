@@ -38,7 +38,7 @@ static void test_chr_latch(void)
     0xa9, 0xfd, 0x8d, 0x07, 0x20,   // Trigger FD on the first tile
     0xa9, 0x03, 0x8d, 0x05, 0x20,   // Fine X scroll exercises overdraw
     0xa9, 0x00, 0x8d, 0x05, 0x20,
-    0xa9, 0x0a, 0x8d, 0x01, 0x20,   // Enable the background
+    0xa9, 0x08, 0x8d, 0x01, 0x20,   // Enable the background with left masking
     0x4c, 0x00, 0xe0                // Remain in the idle loop
   };
   program[sizeof(program) - 2] = sizeof(program) - 3;
@@ -48,7 +48,7 @@ static void test_chr_latch(void)
   struct reader read = {0, RomSize};
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_OK);
   for (int i = 0; i < 4; ++i) rm_nes_frame(0, pixels, samples);
-  assert(pixels[20] == 0xffff);
+  assert(pixels[20] == 0xffff && pixels[0] != pixels[20]);
   rm_nes_close();
 }
 
