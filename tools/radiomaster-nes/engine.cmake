@@ -9,6 +9,8 @@ add_library(radiomaster_nes STATIC
   ${NES_DIR}/nes/nes_pal.c
   ${NES_DIR}/nes/mmclist.c
   ${NES_DIR}/bitmap.c
+  ${NES_DIR}/mappers/map000.c
+  ${NES_DIR}/mappers/map001.c
   ${NES_DIR}/mappers/map009.c
   ${NES_DIR}/sndhrdw/nes_apu.c
 )

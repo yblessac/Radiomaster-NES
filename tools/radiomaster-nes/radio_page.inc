@@ -12,7 +12,7 @@
 #include "radiomaster_nes/nes/nes_session.h"
 
 static constexpr char nesRomFolder[] = "/NES";
-static constexpr char nesVersion[] = "v0.6";
+static constexpr char nesVersion[] = "v0.7";
 
 static std::atomic<bool> nesActive{false};
 
@@ -88,13 +88,16 @@ class RadiomasterNesPage : public Page
       return;
     }
     const auto size = f_size(&file);
-    const auto result = size == 262160
+    const auto result = size <= 16 + 384 * 1024
                             ? rm_nes_open(readNesRom, &file, size)
-                            : RM_NES_UNSUPPORTED;
+                            : RM_NES_SIZE;
     const auto closeResult = f_close(&file);
     if (result != RM_NES_OK) {
       switch (result) {
-        case RM_NES_UNSUPPORTED: message("Unsupported NTSC mapper 9 ROM"); break;
+        case RM_NES_UNSUPPORTED: message("Unsupported mapper (supported: 0, 1, 9)"); break;
+        case RM_NES_FORMAT: message("Unsupported format (use iNES 1.0)"); break;
+        case RM_NES_REGION: message("PAL ROM. Use an NTSC version."); break;
+        case RM_NES_SIZE: message("Unsupported or incomplete ROM size"); break;
         case RM_NES_MEMORY: message("Insufficient NES memory"); break;
         case RM_NES_IO: message("ROM read error"); break;
         default: message("NES engine unavailable"); break;
@@ -109,7 +112,7 @@ class RadiomasterNesPage : public Page
     }
 
     pixels = static_cast<lv_color_t*>(
-        calloc(RM_NES_WIDTH * RM_NES_HEIGHT, sizeof(lv_color_t)));
+        calloc(RM_NES_MAX_WIDTH * RM_NES_MAX_HEIGHT, sizeof(lv_color_t)));
     if (!pixels) {
       stop("Insufficient display memory");
       return;
@@ -131,9 +134,6 @@ class RadiomasterNesPage : public Page
       return 0;
     });
     canvas = lv_canvas_create(getLvObj());
-    lv_canvas_set_buffer(canvas, pixels, RM_NES_WIDTH, RM_NES_HEIGHT,
-                         LV_IMG_CF_TRUE_COLOR);
-    lv_img_set_antialias(canvas, false);
     setFullScreen(false);
     lv_obj_clear_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
     static_assert(AUDIO_SAMPLE_RATE == RM_NES_AUDIO_RATE, "NES sample rate mismatch");
@@ -169,17 +169,20 @@ class RadiomasterNesPage : public Page
     const uint32_t now = time_get_ms();
     const uint32_t elapsed = now - lastTick;
     lastTick = now;
-    // Keep fractional time, dropping excess backlog when the GUI falls behind.
-    phase = elapsed >= 34 ? 1000 : phase + elapsed * 60;
-    if (phase > 1999) phase = 1999;
+    // Catch up at most one frame, and convert only the frame being displayed.
+    phase = std::min(2999u, phase + std::min<uint32_t>(50, elapsed) * 60u);
     if (phase < 1000) return;
-    phase -= 1000;
 
     static_assert(sizeof(lv_color_t) == sizeof(uint16_t), "RGB565 needed");
-    const auto count = rm_nes_frame(gamepad(), reinterpret_cast<uint16_t*>(pixels), pcm);
-    radiomasterNesQueueAudio(pcm, count);
+    const auto buttons = gamepad();
+    while (phase >= 1000) {
+      phase -= 1000;
+      auto* output = phase < 1000 ? reinterpret_cast<uint16_t*>(pixels) : nullptr;
+      const auto count = rm_nes_frame(buttons, output, pcm);
+      radiomasterNesQueueAudio(pcm, count);
+      ++frames;
+    }
     lv_obj_invalidate(canvas);
-    ++frames;
     if (now - statsStart >= 1000) {
       const auto fps = (frames * 1000 + (now - statsStart) / 2) / (now - statsStart);
       header->setTitle2(std::string(nesVersion) + " | " + std::to_string(fps) + " emu FPS");
@@ -212,9 +215,11 @@ class RadiomasterNesPage : public Page
     const int availableWidth = enabled ? LCD_W : LCD_W - 155;
     const int top = enabled ? 0 : EdgeTxStyles::MENU_HEADER_HEIGHT;
     const int availableHeight = LCD_H - top;
-    const int zoom = std::min(availableWidth * 256 / RM_NES_WIDTH,
-                              availableHeight * 256 / RM_NES_HEIGHT);
-    lv_img_set_zoom(canvas, zoom);
+    const int height = std::min(availableWidth * RM_NES_HEIGHT / RM_NES_WIDTH,
+                                availableHeight);
+    const int width = height * RM_NES_WIDTH / RM_NES_HEIGHT;
+    rm_nes_set_video_size(width, height);
+    lv_canvas_set_buffer(canvas, pixels, width, height, LV_IMG_CF_TRUE_COLOR);
     lv_obj_align(canvas, LV_ALIGN_CENTER, (availableWidth - LCD_W) / 2, top / 2);
   }
 

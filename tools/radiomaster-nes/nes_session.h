@@ -9,6 +9,8 @@ extern "C" {
 enum {
   RM_NES_WIDTH = 256,
   RM_NES_HEIGHT = 224,
+  RM_NES_MAX_HEIGHT = 320,
+  RM_NES_MAX_WIDTH = RM_NES_WIDTH * RM_NES_MAX_HEIGHT / RM_NES_HEIGHT,
   RM_NES_AUDIO_RATE = 32000,
   RM_NES_AUDIO_MAX = (RM_NES_AUDIO_RATE + 59) / 60,
   RM_NES_A = 1,
@@ -29,11 +31,15 @@ enum rm_nes_result {
   RM_NES_IO,
   RM_NES_UNSUPPORTED,
   RM_NES_MEMORY,
-  RM_NES_ENGINE
+  RM_NES_ENGINE,
+  RM_NES_FORMAT,
+  RM_NES_REGION,
+  RM_NES_SIZE
 };
 
 enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size);
 unsigned rm_nes_frame(unsigned buttons, uint16_t *pixels, int16_t *samples);
+void rm_nes_set_video_size(unsigned width, unsigned height);
 void rm_nes_close(void);
 
 #ifdef __cplusplus

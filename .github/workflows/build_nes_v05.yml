@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.6
+name: Radiomaster NES v0.7
 on:
   workflow_dispatch:
   push:
@@ -27,7 +27,7 @@ jobs:
           git -C /tmp/nofrendo checkout 63a71ff6e835d9f58fb7bf4774c8ceb42624832b
       - name: Prepare NES integration
         run: python3 tools/radiomaster-nes/prepare.py /tmp/nofrendo
-      - name: Run native MMC2 smoke test
+      - name: Run native NES smoke test
         run: bash tools/radiomaster-nes/host-test.sh
       - name: Build firmware
         shell: bash
@@ -48,6 +48,8 @@ jobs:
           grep 'RadiomasterNesPage' nes-symbols.txt
           grep 'rm_nes_open' nes-symbols.txt
           grep 'rm_nes_frame' nes-symbols.txt
+          grep 'map0_intf' nes-symbols.txt
+          grep 'map1_intf' nes-symbols.txt
           grep 'map9_intf' nes-symbols.txt
           grep 'radiomasterNesQueueAudio' nes-symbols.txt
           grep 'radiomasterNesActive' nes-symbols.txt
@@ -60,7 +62,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v06-diagnostics
+          name: Radiomaster-NES-v07-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
@@ -70,7 +72,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v06-TX15
+          name: Radiomaster-NES-v07-TX15
           path: |
             tx15-*.uf2
             LICENSE

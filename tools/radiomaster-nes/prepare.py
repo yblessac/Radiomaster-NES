@@ -69,15 +69,17 @@ INLINE uint32 bank_readword(uint32 address)
 
 """ + source[end:])
 
-# The bounded ROM reader accepts MMC2 only. Do not link the public
+# Link the mappers supported by the bounded reader. Do not link the public
 # registry's other mappers, some of which depend on host console I/O.
 registry = engine / "nes/mmclist.c"
 source = registry.read_text()
 start = source.index("extern mapintf_t map0_intf;")
 end = source.index("NULL};", start) + len("NULL};")
-registry.write_text(source[:start] + """extern mapintf_t map9_intf;
+registry.write_text(source[:start] + """extern mapintf_t map0_intf;
+extern mapintf_t map1_intf;
+extern mapintf_t map9_intf;
 
-mapintf_t *mappers[] = {&map9_intf, NULL};""" + source[end:])
+mapintf_t *mappers[] = {&map0_intf, &map1_intf, &map9_intf, NULL};""" + source[end:])
 
 # The first PPU context has no nametable pages attached yet.
 ppu = engine / "nes/nes_ppu.c"

@@ -7,6 +7,7 @@
 enum { RomSize = 262160 };
 static uint8_t rom[RomSize];
 static uint16_t pixels[RM_NES_WIDTH * RM_NES_HEIGHT];
+static uint16_t scaled[RM_NES_MAX_WIDTH * RM_NES_MAX_HEIGHT + 1];
 static int16_t samples[RM_NES_AUDIO_MAX];
 
 struct reader {
@@ -94,7 +95,8 @@ int main(void)
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_IO);
   read = (struct reader){0, RomSize - 1};
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_IO);
-  assert(rm_nes_open(read_rom, &read, RomSize - 1) == RM_NES_UNSUPPORTED);
+  read = (struct reader){0, RomSize - 1};
+  assert(rm_nes_open(read_rom, &read, RomSize - 1) == RM_NES_SIZE);
   rom[6] = 0x80;
   read = (struct reader){0, RomSize};
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_UNSUPPORTED);
@@ -121,5 +123,44 @@ int main(void)
     rm_nes_close();
   }
   test_chr_latch();
-  puts("MMC2 PRG/CHR switching, RGB565, input, PCM, loader errors and restart passed");
+  for (unsigned mapper = 0; mapper <= 1; ++mapper) {
+    memset(rom + 16, 0, sizeof(rom) - 16);
+    rom[4] = mapper ? 4 : 1;
+    rom[5] = 0;  // CHR RAM
+    rom[6] = mapper << 4;
+    unsigned size = 16 + rom[4] * 16384;
+    unsigned bank_offset = 16;
+    rom[size - 3] = 0x80;
+    if (mapper == 1) {
+      // Reset in fixed bank and serially select PRG bank 1 at $8000.
+      const uint8_t select[] = {
+        0xa2, 0x05, 0xa9, 0x01, 0x8d, 0x00, 0xe0, 0x4a,
+        0xca, 0xd0, 0xf9, 0x4c, 0x00, 0x80
+      };
+      memcpy(rom + size - 16384, select, sizeof(select));
+      rom[size - 3] = 0xc0;
+      bank_offset += 16384;
+    }
+    memcpy(rom + bank_offset, bank, sizeof(bank));
+    read = (struct reader){0, size};
+    rom[9] = 1;
+    assert(rm_nes_open(read_rom, &read, size) == RM_NES_REGION);
+    rom[9] = 0;
+    read = (struct reader){0, size};
+    assert(rm_nes_open(read_rom, &read, size) == RM_NES_OK);
+    rm_nes_set_video_size(RM_NES_WIDTH, RM_NES_HEIGHT);
+    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(0, pixels, samples);
+    uint16_t colour = pixels[0];
+    assert(colour != 0);
+
+    rm_nes_set_video_size(RM_NES_MAX_WIDTH, RM_NES_MAX_HEIGHT);
+    scaled[RM_NES_MAX_WIDTH * RM_NES_MAX_HEIGHT] = 0x1234;
+    assert(rm_nes_frame(RM_NES_A, NULL, samples) > 0);
+    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(RM_NES_A, scaled, samples);
+    assert(scaled[0] != colour && scaled[0] != 0);
+    assert(scaled[RM_NES_MAX_WIDTH * RM_NES_MAX_HEIGHT - 1] == scaled[0]);
+    assert(scaled[RM_NES_MAX_WIDTH * RM_NES_MAX_HEIGHT] == 0x1234);
+    rm_nes_close();
+  }
+  puts("NROM, MMC1 PRG, MMC2 PRG/CHR, scaled RGB565, input, PCM and loader checks passed");
 }
