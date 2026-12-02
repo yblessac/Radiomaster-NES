@@ -1,15 +1,18 @@
 #include <atomic>
 
 #include "page.h"
+#include "filechoice.h"
 #include "hal/adc_driver.h"
 #include "hal/gpio.h"
 #include "stm32_gpio.h"
 #include "hal/key_driver.h"
+#include "hal/switch_driver.h"
 #include "os/time.h"
 #include "pulses/pulses.h"
 #include "radiomaster_nes/nes/nes_session.h"
 
-static constexpr char nesRomPath[] = "/NES/PunchOut.nes";
+static constexpr char nesRomFolder[] = "/NES";
+static constexpr char nesVersion[] = "v0.6";
 
 static std::atomic<bool> nesActive{false};
 
@@ -53,15 +56,35 @@ class RadiomasterNesPage : public Page
   RadiomasterNesPage() : Page(ICON_RADIO_TOOLS, PAD_ZERO)
   {
     header->setTitle("RADIOMASTER NES");
-    header->setTitle2("v0.5c");
+    header->setTitle2(nesVersion);
+    new FileChoice(body, {12, 12, 350, 36}, nesRomFolder, ".nes", FF_MAX_LFN,
+                   [this]() { return romName.empty() ? std::string("Select game") : romName; },
+                   [this](std::string name) { romName = std::move(name); },
+                   false, "Select a NES game");
+    new TextButton(body, {12, 58, 140, 36}, "Play", [this]() {
+      startRequested = true;
+      return 0;
+    });
+    status = new StaticText(body, {12, 110, LCD_W - 24, 45},
+                            "Choose a .nes file from /NES");
+  }
+
+  void startGame()
+  {
+    if (active) return;
+    if (romName.empty()) {
+      message("Select a game first");
+      return;
+    }
     if (!nesRfOff()) {
       message("Blocked: turn both RF modules off");
       return;
     }
 
     FIL file;
-    if (f_open(&file, nesRomPath, FA_READ) != FR_OK) {
-      message("Cannot open /NES/PunchOut.nes");
+    const auto path = std::string(nesRomFolder) + "/" + romName;
+    if (f_open(&file, path.c_str(), FA_READ) != FR_OK) {
+      message("Cannot open selected ROM");
       return;
     }
     const auto size = f_size(&file);
@@ -91,10 +114,27 @@ class RadiomasterNesPage : public Page
       stop("Insufficient display memory");
       return;
     }
-    canvas = lv_canvas_create(body->getLvObj());
+    body->clear();
+    status = nullptr;
+    constexpr int guideWidth = 155;
+    constexpr int guideX = LCD_W - guideWidth;
+    new StaticText(body, {guideX, 15, guideWidth, 28}, "Right stick: Move");
+    new StaticText(body, {guideX, 49, guideWidth, 28}, "1: A    2: B");
+    new StaticText(body, {guideX, 83, guideWidth, 28}, "SYS: Select");
+    new StaticText(body, {guideX, 117, guideWidth, 28}, "MDL: Start");
+    new TextButton(body, {guideX, 159, guideWidth - 10, 36}, "Full screen", [this]() {
+      setFullScreen(true);
+      return 0;
+    });
+    fullScreenBack = new TextButton(this, {LCD_W - 55, 8, 52, 33}, "RTN", [this]() {
+      setFullScreen(false);
+      return 0;
+    });
+    canvas = lv_canvas_create(getLvObj());
     lv_canvas_set_buffer(canvas, pixels, RM_NES_WIDTH, RM_NES_HEIGHT,
                          LV_IMG_CF_TRUE_COLOR);
-    lv_obj_align(canvas, LV_ALIGN_TOP_MID, 0, 0);
+    lv_img_set_antialias(canvas, false);
+    setFullScreen(false);
     lv_obj_clear_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
     static_assert(AUDIO_SAMPLE_RATE == RM_NES_AUDIO_RATE, "NES sample rate mismatch");
     radiomasterNesClearAudio();
@@ -113,7 +153,14 @@ class RadiomasterNesPage : public Page
 
   void checkEvents() override
   {
-    if (!active) return;
+    if (startRequested) {
+      startRequested = false;
+      startGame();
+    }
+    if (!active) {
+      Page::checkEvents();
+      return;
+    }
     if (!nesRfOff()) {
       stop("RF interlock opened");
       return;
@@ -135,27 +182,61 @@ class RadiomasterNesPage : public Page
     ++frames;
     if (now - statsStart >= 1000) {
       const auto fps = (frames * 1000 + (now - statsStart) / 2) / (now - statsStart);
-      header->setTitle2("v0.5c | " + std::to_string(fps) + " emu FPS");
+      header->setTitle2(std::string(nesVersion) + " | " + std::to_string(fps) + " emu FPS");
       statsStart = now;
       frames = 0;
     }
+  }
+
+  void onCancel() override
+  {
+    if (fullScreen) {
+      setFullScreen(false);
+      return;
+    }
+    Page::onCancel();
   }
 
  protected:
   void doKeyShortcut(event_t) override {}
 
  private:
+  void setFullScreen(bool enabled)
+  {
+    fullScreen = enabled;
+    header->show(!enabled);
+    body->show(!enabled);
+    fullScreenBack->show(enabled);
+    if (enabled)
+      lv_group_focus_obj(fullScreenBack->getLvObj());
+    const int availableWidth = enabled ? LCD_W : LCD_W - 155;
+    const int top = enabled ? 0 : EdgeTxStyles::MENU_HEADER_HEIGHT;
+    const int availableHeight = LCD_H - top;
+    const int zoom = std::min(availableWidth * 256 / RM_NES_WIDTH,
+                              availableHeight * 256 / RM_NES_HEIGHT);
+    lv_img_set_zoom(canvas, zoom);
+    lv_obj_align(canvas, LV_ALIGN_CENTER, (availableWidth - LCD_W) / 2, top / 2);
+  }
+
   void message(const char* text)
   {
-    new StaticText(body, {12, 12, 440, 26}, text, COLOR_THEME_PRIMARY1_INDEX,
-                   FONT(L));
+    status->setText(text);
   }
 
   void stop(const char* reason)
   {
-    if (canvas) lv_obj_add_flag(canvas, LV_OBJ_FLAG_HIDDEN);
+    if (canvas) {
+      setFullScreen(false);
+      lv_obj_del(canvas);
+      canvas = nullptr;
+      body->clear();
+      status = new StaticText(body, {12, 12, LCD_W - 24, 45}, reason);
+    } else {
+      message(reason);
+    }
+    free(pixels);
+    pixels = nullptr;
     finish();
-    message(reason);
   }
 
   void finish()
@@ -172,22 +253,28 @@ class RadiomasterNesPage : public Page
     constexpr int threshold = RESX / 3;
     const int horizontal = calibratedAnalogs[ADC_MAIN_RH];
     const int vertical = calibratedAnalogs[ADC_MAIN_RV];
-    const int punch = calibratedAnalogs[ADC_MAIN_LH];
+    static const auto buttonA = switchGetSwitchFromCustomIdx(0);
+    static const auto buttonB = switchGetSwitchFromCustomIdx(1);
     const auto keys = readKeys();
     unsigned buttons = 0;
     if (horizontal < -threshold) buttons |= RM_NES_LEFT;
     if (horizontal > threshold) buttons |= RM_NES_RIGHT;
     if (vertical > threshold) buttons |= RM_NES_UP;
     if (vertical < -threshold) buttons |= RM_NES_DOWN;
-    if (punch > threshold) buttons |= RM_NES_A;
-    if (punch < -threshold) buttons |= RM_NES_B;
+    if (switchGetPosition(buttonA) != SWITCH_HW_UP) buttons |= RM_NES_A;
+    if (switchGetPosition(buttonB) != SWITCH_HW_UP) buttons |= RM_NES_B;
     if (keys & (1u << KEY_MODEL)) buttons |= RM_NES_START;
-    if (keys & (1u << KEY_TELE)) buttons |= RM_NES_SELECT;
+    if (keys & (1u << KEY_SYS)) buttons |= RM_NES_SELECT;
     return buttons;
   }
 
   int16_t pcm[RM_NES_AUDIO_MAX];
+  std::string romName;
+  StaticText* status = nullptr;
+  TextButton* fullScreenBack = nullptr;
+  bool startRequested = false;
   bool active = false;
+  bool fullScreen = false;
   lv_color_t* pixels = nullptr;
   lv_obj_t* canvas = nullptr;
   lv_timer_t* displayTimer = nullptr;
