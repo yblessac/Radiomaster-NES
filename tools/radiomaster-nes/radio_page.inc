@@ -3,6 +3,7 @@
 #include "page.h"
 #include "hal/adc_driver.h"
 #include "hal/gpio.h"
+#include "stm32_gpio.h"
 #include "hal/key_driver.h"
 #include "os/time.h"
 #include "pulses/pulses.h"
