@@ -23,6 +23,35 @@ static int read_rom(void *context, void *destination, unsigned size)
   return 1;
 }
 
+static void test_chr_latch(void)
+{
+  uint8_t program[] = {
+    0xa9, 0x00, 0x8d, 0x00, 0x20,   // One-byte VRAM increments
+    0xa9, 0x02, 0x8d, 0x00, 0xb0,   // Bank 2 when the low latch is FD
+    0xa9, 0x03, 0x8d, 0x00, 0xc0,   // Bank 3 while the latch is FE
+    0xa9, 0x3f, 0x8d, 0x06, 0x20,   // Palette at $3f00
+    0xa9, 0x00, 0x8d, 0x06, 0x20,
+    0xa9, 0x0f, 0x8d, 0x07, 0x20,   // Black backdrop
+    0xa9, 0x30, 0x8d, 0x07, 0x20,   // White for pattern value 1
+    0xa9, 0x20, 0x8d, 0x06, 0x20,   // Name table at $2000
+    0xa9, 0x00, 0x8d, 0x06, 0x20,
+    0xa9, 0xfd, 0x8d, 0x07, 0x20,   // Trigger FD on the first tile
+    0xa9, 0x03, 0x8d, 0x05, 0x20,   // Fine X scroll exercises overdraw
+    0xa9, 0x00, 0x8d, 0x05, 0x20,
+    0xa9, 0x0a, 0x8d, 0x01, 0x20,   // Enable the background
+    0x4c, 0x00, 0xe0                // Remain in the idle loop
+  };
+  program[sizeof(program) - 2] = sizeof(program) - 3;
+  memcpy(rom + 16 + 15 * 8192, program, sizeof(program));
+  memset(rom + 16 + 131072 + 2 * 4096, 0xff, 8);
+
+  struct reader read = {0, RomSize};
+  assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_OK);
+  for (int i = 0; i < 4; ++i) rm_nes_frame(0, pixels, samples);
+  assert(pixels[20] == 0xffff);
+  rm_nes_close();
+}
+
 int main(void)
 {
   // Original synthetic ROM, no commercial game data. Configure the backdrop
@@ -37,7 +66,7 @@ int main(void)
     0xa9, 0x08, 0x8d, 0x03, 0x40,   // Timer high byte and length
     0xa9, 0x01,             // LDA #1
     0x8d, 0x00, 0xa0,       // STA $A000 (MMC2 bank 1 at $8000)
-    0x4c, 0x00, 0x80        // JMP $8000
+    0x4c, 0xfe, 0x9f        // JMP $9ffe
   };
   memcpy(rom + 16 + 15 * 8192, program, sizeof(program));
   rom[16 + 131072 - 4] = 0x00;
@@ -54,6 +83,12 @@ int main(void)
     0x4c, 0x00, 0x80
   };
   memcpy(rom + 16 + 8192, bank, sizeof(bank));
+
+  // Jump back to $8000 using an operand crossing the non-contiguous
+  // switchable/fixed PRG bank boundary.
+  rom[16 + 2 * 8192 - 2] = 0x4c;
+  rom[16 + 2 * 8192 - 1] = 0x00;
+  rom[16 + 13 * 8192] = 0x80;
 
   struct reader read = {0, 15};
   assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_IO);
@@ -85,5 +120,6 @@ int main(void)
     rm_nes_close();
     rm_nes_close();
   }
-  puts("MMC2 PRG switching, RGB565, input, PCM, loader errors and restart passed");
+  test_chr_latch();
+  puts("MMC2 PRG/CHR switching, RGB565, input, PCM, loader errors and restart passed");
 }

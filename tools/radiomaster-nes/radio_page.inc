@@ -50,7 +50,7 @@ class RadiomasterNesPage : public Page
   RadiomasterNesPage() : Page(ICON_RADIO_TOOLS, PAD_ZERO)
   {
     header->setTitle("RADIOMASTER NES");
-    header->setTitle2("v0.5a");
+    header->setTitle2("v0.5b");
     if (!nesRfOff()) {
       message("Blocked: turn both RF modules off");
       return;
@@ -132,7 +132,7 @@ class RadiomasterNesPage : public Page
     ++frames;
     if (now - statsStart >= 1000) {
       const auto fps = (frames * 1000 + (now - statsStart) / 2) / (now - statsStart);
-      header->setTitle2("v0.5a | " + std::to_string(fps) + " emu FPS");
+      header->setTitle2("v0.5b | " + std::to_string(fps) + " emu FPS");
       statsStart = now;
       frames = 0;
     }

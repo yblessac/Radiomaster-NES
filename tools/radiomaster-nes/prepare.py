@@ -43,6 +43,32 @@ for pad in (0, 1):
     source = source.replace(anchor, f"   if (pad{pad}_readcount >= 8) return 0x41;\n{anchor}")
 inputs.write_text(source)
 
+# Read CPU words bytewise so that unaligned operands are valid on ARM
+# and operands spanning a bank boundary use the next mapped bank.
+cpu = engine / "cpu/nes6502.c"
+source = cpu.read_text()
+start = source.index("#ifdef HOST_LITTLE_ENDIAN")
+end = source.index("INLINE void bank_writebyte", start)
+cpu.write_text(source[:start] + """INLINE uint32 zp_readword(uint8 address)
+{
+   return ram[address] | ((uint32)ram[(uint8)(address + 1)] << 8);
+}
+
+INLINE uint8 bank_readbyte(uint32 address)
+{
+   address &= 0xFFFF;
+   if (address < 0x2000)
+      return ram[address & 0x7FF];
+   return cpu.mem_page[address >> NES6502_BANKSHIFT][address & NES6502_BANKMASK];
+}
+
+INLINE uint32 bank_readword(uint32 address)
+{
+   return bank_readbyte(address) | ((uint32)bank_readbyte(address + 1) << 8);
+}
+
+""" + source[end:])
+
 # The bounded ROM reader accepts MMC2 only. Do not link the public
 # registry's other mappers, some of which depend on host console I/O.
 registry = engine / "nes/mmclist.c"

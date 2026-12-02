@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.5a
+name: Radiomaster NES v0.5b
 on:
   workflow_dispatch:
   push:
@@ -41,6 +41,7 @@ jobs:
         run: |
           ELF=$(find build -name firmware.elf -print -quit)
           test -n "$ELF"
+          arm-none-eabi-size "$ELF" | tee nes-size.txt
           arm-none-eabi-nm -C "$ELF" > nes-symbols.txt
           grep 'nes6502_execute' nes-symbols.txt
           grep 'nes_create' nes-symbols.txt
@@ -58,16 +59,17 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v05a-diagnostics
+          name: Radiomaster-NES-v05b-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
             nes-strings.txt
+            nes-size.txt
           if-no-files-found: warn
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v05a-TX15
+          name: Radiomaster-NES-v05b-TX15
           path: |
             tx15-*.uf2
             LICENSE
