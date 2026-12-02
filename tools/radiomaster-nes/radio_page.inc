@@ -7,17 +7,90 @@
 #include "hal/gpio.h"
 #include "stm32_gpio.h"
 #include "hal/key_driver.h"
+#include "hal/rotary_encoder.h"
 #include "hal/switch_driver.h"
 #include "os/time.h"
 #include "pulses/pulses.h"
 #include "radiomaster_nes/nes/nes_session.h"
 
 static constexpr char nesRomFolder[] = "/NES";
-static constexpr char nesVersion[] = "v0.8a";
+static constexpr char nesVersion[] = "v0.9";
 
-static constexpr const char* nesKeys[] = {"1", "2", "3", "4", "5", "6", "SYS", "MDL"};
-static constexpr const char* nesActions[] = {"A", "B", "Select", "Start"};
-static constexpr const char* nesControlsPath = "/NES/controls.bin";
+enum class NesInputKind { Button, Key, Axis, Pot, Trim, Switch, Wheel, Unbound };
+
+struct NesSource {
+  const char* label;
+  NesInputKind kind;
+  uint8_t index;
+  int8_t value;
+};
+
+// Source order is part of the SD settings format.
+static constexpr NesSource nesSources[] = {
+  {"1", NesInputKind::Button, 0, 0},
+  {"2", NesInputKind::Button, 1, 0},
+  {"3", NesInputKind::Button, 2, 0},
+  {"4", NesInputKind::Button, 3, 0},
+  {"5", NesInputKind::Button, 4, 0},
+  {"6", NesInputKind::Button, 5, 0},
+  {"SYS", NesInputKind::Key, KEY_SYS, 0},
+  {"MDL", NesInputKind::Key, KEY_MODEL, 0},
+  {"RTN", NesInputKind::Key, KEY_EXIT, 0},
+  {"Wheel press", NesInputKind::Key, KEY_ENTER, 0},
+  {"PAGE <", NesInputKind::Key, KEY_PAGEUP, 0},
+  {"PAGE >", NesInputKind::Key, KEY_PAGEDN, 0},
+  {"TELE", NesInputKind::Key, KEY_TELE, 0},
+  {"R up", NesInputKind::Axis, ADC_MAIN_RV, 1},
+  {"R down", NesInputKind::Axis, ADC_MAIN_RV, -1},
+  {"R left", NesInputKind::Axis, ADC_MAIN_RH, -1},
+  {"R right", NesInputKind::Axis, ADC_MAIN_RH, 1},
+  {"L up", NesInputKind::Axis, ADC_MAIN_LV, 1},
+  {"L down", NesInputKind::Axis, ADC_MAIN_LV, -1},
+  {"L left", NesInputKind::Axis, ADC_MAIN_LH, -1},
+  {"L right", NesInputKind::Axis, ADC_MAIN_LH, 1},
+  {"T3 left", NesInputKind::Trim, 0, 0},
+  {"T3 right", NesInputKind::Trim, 1, 0},
+  {"T1 down", NesInputKind::Trim, 2, 0},
+  {"T1 up", NesInputKind::Trim, 3, 0},
+  {"T2 down", NesInputKind::Trim, 4, 0},
+  {"T2 up", NesInputKind::Trim, 5, 0},
+  {"T4 left", NesInputKind::Trim, 6, 0},
+  {"T4 right", NesInputKind::Trim, 7, 0},
+  {"SA up", NesInputKind::Switch, 0, SWITCH_HW_UP},
+  {"SA mid", NesInputKind::Switch, 0, SWITCH_HW_MID},
+  {"SA down", NesInputKind::Switch, 0, SWITCH_HW_DOWN},
+  {"SB up", NesInputKind::Switch, 1, SWITCH_HW_UP},
+  {"SB mid", NesInputKind::Switch, 1, SWITCH_HW_MID},
+  {"SB down", NesInputKind::Switch, 1, SWITCH_HW_DOWN},
+  {"SC up", NesInputKind::Switch, 2, SWITCH_HW_UP},
+  {"SC mid", NesInputKind::Switch, 2, SWITCH_HW_MID},
+  {"SC down", NesInputKind::Switch, 2, SWITCH_HW_DOWN},
+  {"SD up", NesInputKind::Switch, 3, SWITCH_HW_UP},
+  {"SD mid", NesInputKind::Switch, 3, SWITCH_HW_MID},
+  {"SD down", NesInputKind::Switch, 3, SWITCH_HW_DOWN},
+  {"SE up", NesInputKind::Switch, 4, SWITCH_HW_UP},
+  {"SE mid", NesInputKind::Switch, 4, SWITCH_HW_MID},
+  {"SE down", NesInputKind::Switch, 4, SWITCH_HW_DOWN},
+  {"SF up", NesInputKind::Switch, 5, SWITCH_HW_UP},
+  {"SF mid", NesInputKind::Switch, 5, SWITCH_HW_MID},
+  {"SF down", NesInputKind::Switch, 5, SWITCH_HW_DOWN},
+  {"S1 low", NesInputKind::Pot, 0, -1},
+  {"S1 high", NesInputKind::Pot, 0, 1},
+  {"S2 low", NesInputKind::Pot, 1, -1},
+  {"S2 high", NesInputKind::Pot, 1, 1},
+  {"Wheel +", NesInputKind::Wheel, 0, 1},
+  {"Wheel -", NesInputKind::Wheel, 0, -1},
+  {"None", NesInputKind::Unbound, 0, 0},
+};
+static constexpr uint8_t nesNone = sizeof(nesSources) / sizeof(nesSources[0]) - 1;
+static constexpr const char* nesActions[] = {"A", "B", "Select", "Start", "Up", "Down", "Left", "Right"};
+struct NesBindings {
+  uint8_t input[8][2] = {{0, nesNone}, {1, nesNone}, {6, nesNone}, {7, nesNone},
+                         {13, nesNone}, {14, nesNone}, {15, nesNone}, {16, nesNone}};
+};
+static constexpr const char* nesControlsPath = "/NES/controls-v2.bin";
+static std::atomic<unsigned> nesNavMask{0};
+unsigned radiomasterNesNavMask() { return nesNavMask.load(std::memory_order_relaxed); }
 
 static std::atomic<bool> nesActive{false};
 
@@ -55,6 +128,29 @@ static int readNesRom(void* context, void* destination, unsigned length)
   return 1;
 }
 
+class NesControlsPage : public Page
+{
+ public:
+  NesControlsPage(NesBindings& config, std::function<void()> save)
+      : Page(ICON_RADIO_TOOLS, PAD_ZERO)
+  {
+    header->setTitle("NES controls");
+    new StaticText(body, {85, 2, 150, 25}, "Input 1");
+    new StaticText(body, {275, 2, 150, 25}, "Input 2");
+    for (unsigned i = 0; i < 8; ++i) {
+      const coord_t y = 30 + i * 36;
+      new StaticText(body, {8, y, 72, 32}, nesActions[i]);
+      for (unsigned slot = 0; slot < 2; ++slot) {
+        auto* field = new Choice(body, {coord_t(84 + slot * 188), y, 180, 32},
+            0, nesNone, [&config, i, slot]() { return config.input[i][slot]; },
+            [&config, i, slot, save](int id) { config.input[i][slot] = id; save(); },
+            nesActions[i]);
+        field->setTextHandler([](int id) { return std::string(nesSources[id].label); });
+      }
+    }
+  }
+};
+
 class RadiomasterNesPage : public Page
 {
  public:
@@ -71,21 +167,13 @@ class RadiomasterNesPage : public Page
       startRequested = true;
       return 0;
     });
-    for (unsigned i = 0; i < 4; ++i) {
-      const coord_t x = 12 + (i % 2) * 206;
-      const coord_t y = 104 + (i / 2) * 42;
-      new StaticText(body, {x, y, 65, 36}, nesActions[i]);
-      new Choice(body, {coord_t(x + 70), y, 110, 36}, nesKeys, 0, 7,
-                 [this, i]() { return bindings[i]; },
-                 [this, i](int key) {
-                   if (bindings[i] == key) return;
-                   for (auto& binding : bindings)
-                     if (binding == key) binding = bindings[i];
-                   bindings[i] = key;
-                   if (!saveControls()) message("Controls active; SD save failed");
-                 }, nesActions[i]);
-    }
-    status = new StaticText(body, {12, 188, LCD_W - 24, 42},
+    new TextButton(body, {170, 58, 160, 36}, "Controls", [this]() {
+      new NesControlsPage(bindings, [this]() {
+        if (!saveControls()) message("Controls active; SD save failed");
+      });
+      return 0;
+    });
+    status = new StaticText(body, {12, 110, LCD_W - 24, 42},
                             "Choose a .nes file from /NES");
   }
 
@@ -141,11 +229,15 @@ class RadiomasterNesPage : public Page
     status = nullptr;
     constexpr int guideWidth = 155;
     constexpr int guideX = LCD_W - guideWidth;
-    new StaticText(body, {guideX, 15, guideWidth, 28}, "Right stick: Move");
-    for (unsigned i = 0; i < 4; ++i)
-      new StaticText(body, {guideX, coord_t(44 + i * 27), guideWidth, 27},
-                     std::string(nesKeys[bindings[i]]) + ": " + nesActions[i]);
-    new TextButton(body, {guideX, 159, guideWidth - 10, 36}, "Full screen", [this]() {
+    std::string guide;
+    for (unsigned i = 0; i < 8; ++i) {
+      guide = std::string(nesActions[i]) + ":";
+      for (auto id : bindings.input[i]) {
+        if (id != nesNone) guide += std::string(" ") + nesSources[id].label;
+      }
+      new StaticText(body, {guideX, coord_t(i * 27), guideWidth, 27}, guide);
+    }
+    new TextButton(body, {guideX, 216, guideWidth - 10, 36}, "Full screen", [this]() {
       setFullScreen(true);
       return 0;
     });
@@ -161,6 +253,12 @@ class RadiomasterNesPage : public Page
     displayTimer = lv_disp_get_default()->refr_timer;
     oldRefreshPeriod = displayTimer->period;
     lv_timer_set_period(displayTimer, 15);
+    unsigned mask = 0;
+    for (const auto& action : bindings.input)
+      for (auto id : action)
+        if (nesSources[id].kind == NesInputKind::Key) mask |= 1u << nesSources[id].index;
+    nesNavMask = mask;
+    previousWheel = rotaryEncoderGetValue();
     nesActive = true;
     audioQueue.stopAll();
     statsStart = lastTick = time_get_ms();
@@ -276,24 +374,33 @@ class RadiomasterNesPage : public Page
     rm_nes_close();
     active = false;
     nesActive = false;
+    nesNavMask = 0;
   }
 
   void loadControls()
   {
     FIL file;
-    if (f_open(&file, nesControlsPath, FA_READ) != FR_OK) return;
-    uint8_t saved[4];
     UINT got = 0;
-    bool ok = f_size(&file) == sizeof(saved) &&
-              f_read(&file, saved, sizeof(saved), &got) == FR_OK && got == sizeof(saved);
-    f_close(&file);
-    if (!ok) return;
-    unsigned used = 0;
-    for (auto key : saved) {
-      if (key >= 8 || (used & (1u << key))) return;
-      used |= 1u << key;
+    const auto result = f_open(&file, nesControlsPath, FA_READ);
+    if (result == FR_OK) {
+      NesBindings saved;
+      bool ok = f_size(&file) == sizeof(saved) &&
+                f_read(&file, &saved, sizeof(saved), &got) == FR_OK && got == sizeof(saved);
+      f_close(&file);
+      if (!ok) return;
+      for (const auto& action : saved.input)
+        for (auto id : action)
+          if (id > nesNone) return;
+      bindings = saved;
+    } else if (result == FR_NO_FILE && f_open(&file, "/NES/controls.bin", FA_READ) == FR_OK) {
+      uint8_t legacy[4];
+      bool ok = f_size(&file) == sizeof(legacy) &&
+                f_read(&file, legacy, sizeof(legacy), &got) == FR_OK && got == sizeof(legacy);
+      f_close(&file);
+      if (!ok) return;
+      for (auto id : legacy) if (id >= 8) return;
+      for (unsigned i = 0; i < 4; ++i) bindings.input[i][0] = legacy[i];
     }
-    memcpy(bindings, saved, sizeof(saved));
   }
 
   bool saveControls()
@@ -301,33 +408,41 @@ class RadiomasterNesPage : public Page
     FIL file;
     if (f_open(&file, nesControlsPath, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return false;
     UINT wrote = 0;
-    bool ok = f_write(&file, bindings, sizeof(bindings), &wrote) == FR_OK && wrote == sizeof(bindings);
+    bool ok = f_write(&file, &bindings, sizeof(bindings), &wrote) == FR_OK && wrote == sizeof(bindings);
     return f_close(&file) == FR_OK && ok;
   }
 
-  uint8_t bindings[4] = {0, 1, 6, 7};
+  NesBindings bindings;
+  rotenc_t previousWheel = 0;
   unsigned gamepad()
   {
-    constexpr int threshold = RESX / 3;
-    const int horizontal = calibratedAnalogs[ADC_MAIN_RH];
-    const int vertical = calibratedAnalogs[ADC_MAIN_RV];
-    static const uint8_t switches[] = {
+    const auto keys = readKeys();
+    const auto trims = readTrims();
+    const auto wheel = rotaryEncoderGetValue();
+    const int32_t delta = int32_t(uint32_t(wheel) - uint32_t(previousWheel));
+    previousWheel = wheel;
+    static const uint8_t buttons[] = {
         switchGetSwitchFromCustomIdx(0), switchGetSwitchFromCustomIdx(1),
         switchGetSwitchFromCustomIdx(2), switchGetSwitchFromCustomIdx(3),
         switchGetSwitchFromCustomIdx(4), switchGetSwitchFromCustomIdx(5)};
-    const auto keys = readKeys();
-    unsigned buttons = 0;
-    if (horizontal < -threshold) buttons |= RM_NES_LEFT;
-    if (horizontal > threshold) buttons |= RM_NES_RIGHT;
-    if (vertical > threshold) buttons |= RM_NES_UP;
-    if (vertical < -threshold) buttons |= RM_NES_DOWN;
-    for (unsigned i = 0; i < 4; ++i) {
-      const unsigned key = bindings[i];
-      const bool pressed = key < 6 ? switchGetPosition(switches[key]) != SWITCH_HW_UP :
-                           (keys & (1u << (key == 6 ? KEY_SYS : KEY_MODEL))) != 0;
-      if (pressed) buttons |= 1u << i;
-    }
-    return buttons;
+    auto pressed = [&](const NesSource& source) -> bool {
+      switch (source.kind) {
+        case NesInputKind::Button: return switchGetPosition(buttons[source.index]) == SWITCH_HW_DOWN;
+        case NesInputKind::Key: return keys & (1u << source.index);
+        case NesInputKind::Trim: return trims & (1u << source.index);
+        case NesInputKind::Switch: return switchGetPosition(source.index) == source.value;
+        case NesInputKind::Wheel: return source.value > 0 ? delta > 0 : delta < 0;
+        case NesInputKind::Axis: return calibratedAnalogs[source.index] * source.value > RESX / 3;
+        case NesInputKind::Pot:
+          return calibratedAnalogs[adcGetInputOffset(ADC_INPUT_FLEX) + source.index] * source.value > RESX / 3;
+        default: return false;
+      }
+    };
+    unsigned pad = 0;
+    for (unsigned i = 0; i < 8; ++i)
+      for (auto id : bindings.input[i])
+        if (pressed(nesSources[id])) { pad |= 1u << i; break; }
+    return pad;
   }
 
   int16_t pcm[RM_NES_AUDIO_MAX];

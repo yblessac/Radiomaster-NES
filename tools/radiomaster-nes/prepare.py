@@ -206,3 +206,40 @@ if "--host-only" not in sys.argv:
   else if (modelSFEnabled())
     evalUIFunctions"""),
     ])
+
+    # Feed the game raw input. Hold consumed keys out of EdgeTX until released,
+    # including when the player leaves via touch while holding a trim.
+    patch("keys.cpp", [
+        ("uint8_t keysPollingCycle()", "extern unsigned radiomasterNesNavMask();\n\nuint8_t keysPollingCycle()"),
+        ("  trims_input |= cliInjectedTrims();\n#endif", """  trims_input |= cliInjectedTrims();
+#endif
+#if !defined(BOOT)
+  static uint32_t heldKeys = 0, heldTrims = 0;
+  heldKeys = keys_input & (heldKeys | radiomasterNesNavMask());
+  heldTrims = trims_input & (radiomasterNesActive() ? ~0u : heldTrims);
+  keys_input &= ~heldKeys;
+  trims_input &= ~heldTrims;
+#endif"""),
+    ])
+    patch("switches.cpp", [
+        ("      if (physicalState != getFSPreviousPhysicalState(i)) {", """      static uint32_t gameButtons = 0;
+      const uint32_t bit = uint32_t(1) << i;
+      if (radiomasterNesActive() || (gameButtons & bit)) {
+        if (physicalState) {
+          gameButtons |= bit;
+          fsPreviousState |= bit;
+        } else {
+          gameButtons &= ~bit;
+          fsPreviousState &= ~bit;
+        }
+        continue;
+      }
+      if (physicalState != getFSPreviousPhysicalState(i)) {"""),
+    ])
+    patch("gui/colorlcd/LvglWrapper.cpp", [
+        ("  diff += takeInjectedRotary();", """  diff += takeInjectedRotary();
+  if (radiomasterNesActive()) {
+    prevPos = newPos;
+    diff = 0;
+  }"""),
+    ])

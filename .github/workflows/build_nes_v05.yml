@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.8a
+name: Radiomaster NES v0.9
 on:
   workflow_dispatch:
   push:
@@ -62,7 +62,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v08a-diagnostics
+          name: Radiomaster-NES-v09-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
@@ -72,7 +72,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v08a-TX15
+          name: Radiomaster-NES-v09-TX15
           path: |
             tx15-*.uf2
             LICENSE

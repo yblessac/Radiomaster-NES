@@ -1,3 +1,22 @@
+# Radiomaster NES v0.9
+
+Open Controls before Play. Each of the eight NES actions accepts two alternative
+inputs. Either input activates the action. Select None to clear a slot. One
+source may activate multiple actions. The default remains the right stick plus
+1, 2, SYS and MDL. Both sticks use physical directions independent of radio mode.
+Choices also include all six function buttons, seven navigation keys (including
+wheel press and RTN), eight trim directions, SA–SF positions, S1/S2 low/high
+and both wheel rotation directions. Power retains its system function.
+Wheel movement pulses the action; switch positions hold it. S2 still adjusts
+audio when assigned. Tap RTN on the full-screen display and then the header
+close button to leave even with physical RTN assigned.
+
+Assignments save to /NES/controls-v2.bin. On first use, v0.8a's four-button
+file is imported if present. A game reads raw trims and function buttons;
+during play trim presses do not change model trims and the six function buttons
+do not toggle the model's latched states. Hardware validation of controls,
+touch navigation, and migration is pending.
+
 # Radiomaster NES v0.8a
 
 Select a file under /NES, assign A, B, Select and Start from the four dropdowns
