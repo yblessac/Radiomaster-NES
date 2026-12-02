@@ -1,4 +1,4 @@
-# Radiomaster NES v0.7
+# Radiomaster NES v0.7a
 
 v0.5 passed the native smoke test but firmware linking failed because the
 full mapper registry pulled the mapper 2 console output into EdgeTX.
@@ -16,13 +16,14 @@ a CHR latch regression case to the synthetic ROM test.
 v0.5c also reads both TX15 module power-enable GPIO levels and corrects
 an unsigned pixel fill operation for left-edge PPU clipping.
 
-The v0.7 workflow builds the TX15 firmware and runs a native smoke test
+The v0.7a workflow builds the TX15 firmware and runs a native smoke test
 against the same pinned Nofrendo source. Earlier workflows remain available.
 
 Open Tools > Radiomaster NES, pick a .nes file in the /NES folder on the SD card,
 and press Play.
 The loader accepts NTSC iNES 1.0 cartridges for mappers 0 (NROM), 1 (MMC1)
-and 9 (MMC2). MMC1 is bounded to 32–256 KiB PRG and up to 128 KiB CHR.
+4 (MMC3) and 9 (MMC2). MMC3 supports 32–256 KiB PRG and 8–128 KiB CHR ROM.
+MMC1 is bounded to 32–256 KiB PRG and up to 128 KiB CHR.
 The mapper 9 layout is 128 KiB PRG and 128 KiB CHR. CHR RAM is supported
 where applicable. Provide your own ROM copy.
 The page starts only when both module settings, pulse protocols and EdgeTX's
@@ -50,4 +51,4 @@ v0.7 combines palette lookup and nearest-neighbour scaling before display,
 avoiding LVGL's per-pixel image transformation. The scheduler can advance
 two emulated frames in a single menu update, with a single display conversion.
 The title reports emulator speed. Displayed FPS and speed on TX15 Max still
-require measurement. Native tests cover synthetic mapper 0, 1 and 9 cartridges.
+require measurement. Native tests cover synthetic mapper 0, 1, 4 and 9 cartridges.

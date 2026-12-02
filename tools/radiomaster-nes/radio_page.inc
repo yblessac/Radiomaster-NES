@@ -12,7 +12,7 @@
 #include "radiomaster_nes/nes/nes_session.h"
 
 static constexpr char nesRomFolder[] = "/NES";
-static constexpr char nesVersion[] = "v0.7";
+static constexpr char nesVersion[] = "v0.7a";
 
 static std::atomic<bool> nesActive{false};
 
@@ -94,7 +94,7 @@ class RadiomasterNesPage : public Page
     const auto closeResult = f_close(&file);
     if (result != RM_NES_OK) {
       switch (result) {
-        case RM_NES_UNSUPPORTED: message("Unsupported mapper (supported: 0, 1, 9)"); break;
+        case RM_NES_UNSUPPORTED: message("Unsupported mapper (supported: 0, 1, 4, 9)"); break;
         case RM_NES_FORMAT: message("Unsupported format (use iNES 1.0)"); break;
         case RM_NES_REGION: message("PAL ROM. Use an NTSC version."); break;
         case RM_NES_SIZE: message("Unsupported or incomplete ROM size"); break;
@@ -170,7 +170,7 @@ class RadiomasterNesPage : public Page
     const uint32_t elapsed = now - lastTick;
     lastTick = now;
     // Catch up at most one frame, and convert only the frame being displayed.
-    phase = std::min(2999u, phase + std::min<uint32_t>(50, elapsed) * 60u);
+    phase = std::min<uint32_t>(2999, phase + std::min<uint32_t>(50, elapsed) * 60u);
     if (phase < 1000) return;
 
     static_assert(sizeof(lv_color_t) == sizeof(uint16_t), "RGB565 needed");

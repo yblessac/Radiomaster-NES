@@ -123,23 +123,35 @@ int main(void)
     rm_nes_close();
   }
   test_chr_latch();
-  for (unsigned mapper = 0; mapper <= 1; ++mapper) {
+  const unsigned mappers[] = {0, 1, 4};
+  for (unsigned index = 0; index < sizeof(mappers) / sizeof(*mappers); ++index) {
+    const unsigned mapper = mappers[index];
     memset(rom + 16, 0, sizeof(rom) - 16);
     rom[4] = mapper ? 4 : 1;
-    rom[5] = 0;  // CHR RAM
+    rom[5] = mapper == 4 ? 1 : 0;
     rom[6] = mapper << 4;
-    unsigned size = 16 + rom[4] * 16384;
+    const unsigned prg_end = 16 + rom[4] * 16384;
+    const unsigned size = prg_end + rom[5] * 8192;
     unsigned bank_offset = 16;
-    rom[size - 3] = 0x80;
+    rom[prg_end - 3] = 0x80;
     if (mapper == 1) {
       // Reset in fixed bank and serially select PRG bank 1 at $8000.
       const uint8_t select[] = {
         0xa2, 0x05, 0xa9, 0x01, 0x8d, 0x00, 0xe0, 0x4a,
         0xca, 0xd0, 0xf9, 0x4c, 0x00, 0x80
       };
-      memcpy(rom + size - 16384, select, sizeof(select));
-      rom[size - 3] = 0xc0;
+      memcpy(rom + prg_end - 16384, select, sizeof(select));
+      rom[prg_end - 3] = 0xc0;
       bank_offset += 16384;
+    } else if (mapper == 4) {
+      // Select 8 KiB PRG bank 1, then jump to the banked window.
+      const uint8_t select[] = {
+        0xa9, 0x06, 0x8d, 0x00, 0x80, 0xa9, 0x01, 0x8d, 0x01, 0x80,
+        0x4c, 0x00, 0x80
+      };
+      memcpy(rom + prg_end - 8192, select, sizeof(select));
+      rom[prg_end - 3] = 0xe0;
+      bank_offset += 8192;
     }
     memcpy(rom + bank_offset, bank, sizeof(bank));
     read = (struct reader){0, size};
@@ -162,5 +174,5 @@ int main(void)
     assert(scaled[RM_NES_MAX_WIDTH * RM_NES_MAX_HEIGHT] == 0x1234);
     rm_nes_close();
   }
-  puts("NROM, MMC1 PRG, MMC2 PRG/CHR, scaled RGB565, input, PCM and loader checks passed");
+  puts("NROM, MMC1/MMC3 PRG, MMC2 PRG/CHR, scaled RGB565, input, PCM and loader checks passed");
 }

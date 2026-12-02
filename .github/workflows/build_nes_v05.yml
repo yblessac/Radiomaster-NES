@@ -1,4 +1,4 @@
-name: Radiomaster NES v0.7
+name: Radiomaster NES v0.7a
 on:
   workflow_dispatch:
   push:
@@ -50,6 +50,7 @@ jobs:
           grep 'rm_nes_frame' nes-symbols.txt
           grep 'map0_intf' nes-symbols.txt
           grep 'map1_intf' nes-symbols.txt
+          grep 'map4_intf' nes-symbols.txt
           grep 'map9_intf' nes-symbols.txt
           grep 'radiomasterNesQueueAudio' nes-symbols.txt
           grep 'radiomasterNesActive' nes-symbols.txt
@@ -62,7 +63,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v07-diagnostics
+          name: Radiomaster-NES-v07a-diagnostics
           path: |
             nes-build.log
             nes-symbols.txt
@@ -72,7 +73,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v7
         with:
-          name: Radiomaster-NES-v07-TX15
+          name: Radiomaster-NES-v07a-TX15
           path: |
             tx15-*.uf2
             LICENSE

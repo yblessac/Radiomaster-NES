@@ -136,6 +136,9 @@ enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size)
     case 1:
       if (prg < 2 || prg > 16 || chr > 16) return RM_NES_SIZE;
       break;
+    case 4:
+      if (prg < 2 || prg > 16 || !chr || chr > 16) return RM_NES_SIZE;
+      break;
     case 9:
       if (prg != 8 || chr != 16) return RM_NES_SIZE;
       break;
