@@ -1,0 +1,76 @@
+#include "nes_session.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { RomSize = 262160 };
+static uint8_t rom[RomSize];
+static uint16_t pixels[RM_NES_WIDTH * RM_NES_HEIGHT];
+
+struct reader {
+  unsigned offset;
+  unsigned limit;
+};
+
+static int read_rom(void *context, void *destination, unsigned size)
+{
+  struct reader *file = context;
+  if (size > file->limit - file->offset) return 0;
+  memcpy(destination, rom + file->offset, size);
+  file->offset += size;
+  return 1;
+}
+
+int main(void)
+{
+  // Original synthetic ROM, no commercial game data. Configure the backdrop
+  // from the A button and select a switchable MMC2 PRG bank at $A000.
+  const uint8_t header[] = {'N', 'E', 'S', 0x1a, 8, 16, 0x90};
+  memcpy(rom, header, sizeof(header));
+
+  const uint8_t program[] = {
+    0xa9, 0x01,             // LDA #1
+    0x8d, 0x00, 0xa0,       // STA $A000 (MMC2 bank 1 at $8000)
+    0x4c, 0x00, 0x80        // JMP $8000
+  };
+  memcpy(rom + 16 + 15 * 8192, program, sizeof(program));
+  rom[16 + 131072 - 4] = 0x00;
+  rom[16 + 131072 - 3] = 0xe0;
+  const uint8_t bank[] = {
+    0xa9, 0x01, 0x8d, 0x16, 0x40,   // Strobe controller
+    0xa9, 0x00, 0x8d, 0x16, 0x40,
+    0xa9, 0x3f, 0x8d, 0x06, 0x20,   // Set PPU address $3f00
+    0xa9, 0x00, 0x8d, 0x06, 0x20,
+    0xad, 0x16, 0x40,               // Read A bit
+    0x29, 0x01,
+    0x09, 0x20,                     // Palette colour $20 or $21
+    0x8d, 0x07, 0x20,
+    0x4c, 0x00, 0x80
+  };
+  memcpy(rom + 16 + 8192, bank, sizeof(bank));
+
+  struct reader read = {0, 15};
+  assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_IO);
+  read = (struct reader){0, RomSize - 1};
+  assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_IO);
+  assert(rm_nes_open(read_rom, &read, RomSize - 1) == RM_NES_UNSUPPORTED);
+  rom[6] = 0x80;
+  read = (struct reader){0, RomSize};
+  assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_UNSUPPORTED);
+  rom[6] = 0x90;
+
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    read = (struct reader){0, RomSize};
+    assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_OK);
+    assert(rm_nes_open(read_rom, &read, RomSize) == RM_NES_BUSY);
+    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(0, pixels);
+    uint16_t colour = pixels[0];
+    assert(colour != 0);
+    for (int frame = 0; frame < 4; ++frame) rm_nes_frame(RM_NES_A, pixels);
+    assert(pixels[0] != 0 && pixels[0] != colour);
+    rm_nes_close();
+    rm_nes_close();
+  }
+  puts("MMC2 PRG switching, RGB565, input, loader errors and restart passed");
+}

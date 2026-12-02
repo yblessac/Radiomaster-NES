@@ -1,0 +1,39 @@
+#pragma once
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum {
+  RM_NES_WIDTH = 256,
+  RM_NES_HEIGHT = 224,
+  RM_NES_A = 1,
+  RM_NES_B = 2,
+  RM_NES_SELECT = 4,
+  RM_NES_START = 8,
+  RM_NES_UP = 16,
+  RM_NES_DOWN = 32,
+  RM_NES_LEFT = 64,
+  RM_NES_RIGHT = 128
+};
+
+typedef int (*rm_nes_reader)(void *context, void *destination, unsigned size);
+
+enum rm_nes_result {
+  RM_NES_OK,
+  RM_NES_BUSY,
+  RM_NES_IO,
+  RM_NES_UNSUPPORTED,
+  RM_NES_MEMORY,
+  RM_NES_ENGINE
+};
+
+enum rm_nes_result rm_nes_open(rm_nes_reader read, void *context, unsigned size);
+void rm_nes_frame(unsigned buttons, uint16_t *pixels);
+void rm_nes_close(void);
+
+#ifdef __cplusplus
+}
+#endif

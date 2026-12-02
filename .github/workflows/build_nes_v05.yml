@@ -1,0 +1,73 @@
+name: Radiomaster NES v0.5
+on:
+  workflow_dispatch:
+  push:
+    branches: [nes-v01]
+    paths:
+      - '.github/workflows/build_nes_v05.yml'
+      - 'tools/radiomaster-nes/**'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/edgetx/edgetx-dev:latest
+      volumes:
+        - ${{ github.workspace }}:/src
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/fetch_deps
+      - name: Fetch NES source
+        run: |
+          git clone https://gitlab.com/edx_twin3/nofrendo.git /tmp/nofrendo
+          git -C /tmp/nofrendo checkout 63a71ff6e835d9f58fb7bf4774c8ceb42624832b
+      - name: Prepare NES integration
+        run: python3 tools/radiomaster-nes/prepare.py /tmp/nofrendo
+      - name: Run native MMC2 smoke test
+        run: bash tools/radiomaster-nes/host-test.sh
+      - name: Build firmware
+        shell: bash
+        env:
+          FLAVOR: tx15
+          CMAKE_BUILD_PARALLEL_LEVEL: 4
+        run: |
+          set -o pipefail
+          ./tools/build-gh.sh 2>&1 | tee nes-build.log
+      - name: Verify integration
+        run: |
+          ELF=$(find build -name firmware.elf -print -quit)
+          test -n "$ELF"
+          arm-none-eabi-nm -C "$ELF" > nes-symbols.txt
+          grep 'nes6502_execute' nes-symbols.txt
+          grep 'nes_create' nes-symbols.txt
+          grep 'RadiomasterNesPage' nes-symbols.txt
+          grep 'rm_nes_open' nes-symbols.txt
+          grep 'rm_nes_frame' nes-symbols.txt
+          grep 'map9_intf' nes-symbols.txt
+          arm-none-eabi-strings "$ELF" > nes-strings.txt
+          grep -F '/NES/PunchOut.nes' nes-strings.txt
+          grep -F 'Blocked: turn both RF modules off' nes-strings.txt
+          test -s "$(find . -maxdepth 1 -name 'tx15-*.uf2' -print -quit)"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-v05-diagnostics
+          path: |
+            nes-build.log
+            nes-symbols.txt
+            nes-strings.txt
+          if-no-files-found: warn
+      - name: Upload firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: Radiomaster-NES-v05-TX15
+          path: |
+            tx15-*.uf2
+            LICENSE
+            fw.json
+          if-no-files-found: error

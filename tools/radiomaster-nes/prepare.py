@@ -1,0 +1,80 @@
+import shutil
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+radio = Path("radio/src")
+port = radio / "radiomaster_nes"
+engine = port / "nes"
+shutil.copytree(Path(sys.argv[1]) / "nes", engine)
+
+for name, old, new in (
+    ("log.h", '#include "edx_xprintf.h"', ""),
+    ("osd.h", '#include "hw_config.h"', "#include <stdint.h>"),
+    ("vid_drv.h", "#include \"bitmap.h\"", '#include <stdint.h>\n#include "bitmap.h"'),
+):
+    path = engine / name
+    original = path.read_text()
+    assert original.count(old) == 1, name
+    path.write_text(original.replace(old, new))
+
+core = engine / "nes/nes.c"
+source = core.read_text().replace('#include "../nofrendo.h"\n', "")
+start = source.index("static void system_video(")
+end = source.index("static void mem_trash(", start)
+source = source[:start] + """void nes_step_frame(void)
+{
+   nes_renderframe(true);
+}
+
+""" + source[end:]
+start = source.index('   gui_sendmsg(GUI_GREEN, "NES %s",')
+end = source.index(";", start) + 1
+source = source[:start] + """   nes.scanline_cycles = 0;
+   nes.fiq_cycles = (int)NES_FIQ_PERIOD;""" + source[end:]
+core.write_text(source)
+
+# Once eight joypad bits have been read the hardware shifts out ones.
+inputs = engine / "nes/nesinput.c"
+source = inputs.read_text()
+for pad in (0, 1):
+    anchor = f"   return (0x40 | ((value >> pad{pad}_readcount++) & 1));"
+    assert source.count(anchor) == 1
+    source = source.replace(anchor, f"   if (pad{pad}_readcount >= 8) return 0x41;\n{anchor}")
+inputs.write_text(source)
+
+for name in ("nes_session.c", "nes_session.h"):
+    shutil.copyfile(here / name, engine / name)
+shutil.copyfile(here / "engine.cmake", port / "engine.cmake")
+
+if "--host-only" not in sys.argv:
+    cmake = radio / "CMakeLists.txt"
+    with cmake.open("a") as out:
+        out.write("\ninclude(radiomaster_nes/engine.cmake)\n")
+
+    tools = radio / "gui/colorlcd/radio/radio_tools.cpp"
+    source = tools.read_text()
+    for anchor, addition in (
+        ("struct ToolButton : public TextButton {", (here / "radio_page.inc").read_text() + "\n"),
+        ("  customUITools(tools);", ""),
+    ):
+        assert source.count(anchor) == 1, anchor
+        if not addition:
+            anchor += "\n"
+            addition = anchor + '  tools.emplace_back(ToolEntry{"Radiomaster NES", "", run_radiomaster_nes});\n'
+            source = source.replace(anchor, addition)
+        else:
+            source = source.replace(anchor, addition + anchor)
+    tools.write_text(source)
+
+    tasks = radio / "tasks.cpp"
+    source = tasks.read_text()
+    anchor = "#define MENU_TASK_PERIOD"
+    assert source.count(anchor) == 1
+    source = source.replace(anchor, "bool radiomasterNesActive();\n\n" + anchor)
+    anchor = "sleep_until(&next_tick, MENU_TASK_PERIOD);"
+    assert source.count(anchor) == 1
+    source = source.replace(
+        anchor, "sleep_until(&next_tick, radiomasterNesActive() ? 5 : MENU_TASK_PERIOD);"
+    )
+    tasks.write_text(source)
